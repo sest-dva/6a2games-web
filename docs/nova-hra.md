@@ -48,12 +48,14 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
 
 1. Složka `games/<nazev>/`. Jednoduchá hra v jednom `index.html`; složitější smí mít podsložky
    a jiný název vstupního souboru.
-2. Implementovat hru podle zásad a kontraktu výše.
-3. `games/<nazev>/README.md` a `games/<nazev>/CLAUDE.md` podle šablony níže.
-4. Rozcestník: položka `.menu-item` v `<nav>` v `index.html` + doplnit hru do `description`
+2. Implementovat hru podle zásad a kontraktu výše a normy v [`kod.md`](kod.md).
+3. Záznam hry do `GAME_PAGES` ve `scripts/smoke.js` (jak ji spustit a chvíli hrát); celá hra
+   projde revizí chyb (`high`) i čitelnosti podle [`kod.md`](kod.md).
+4. `games/<nazev>/README.md` a `games/<nazev>/CLAUDE.md` podle šablony níže.
+5. Rozcestník: položka `.menu-item` v `<nav>` v `index.html` + doplnit hru do `description`
    a `og:description` (viz [`rozcestnik.md`](rozcestnik.md)).
-5. Řádek do seznamu her v kořenovém `README.md`.
-6. Proklik lokálně (PC i mobil na šířku: návrat do menu, otočení, celá obrazovka), pak push
+6. Řádek do seznamu her v kořenovém `README.md`.
+7. Proklik lokálně (PC i mobil na šířku: návrat do menu, otočení, celá obrazovka), pak push
    (viz [`provoz.md`](provoz.md)).
 
 ## Šablona dokumentace hry

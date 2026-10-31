@@ -7,8 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Co to je
 
 **6&2 Games** (`6a2games.cz`) — web s retro arkádovými hrami v prohlížeči. `index.html` je
-rozcestník, každá hra má vlastní složku `games/<hra>/` (seznam: `ls games/`). Jediná část s Node
-závislostmi je leaderboard backend Party Survivors (Cloudflare Worker).
+rozcestník, každá hra má vlastní složku `games/<hra>/` (seznam: `ls games/`). Node má jen
+leaderboard backend Party Survivors (Cloudflare Worker) a vývojářské kontroly v kořenovém
+`package.json` (lint, kouřový test) — web sám se nebuildí.
 
 ## Platí vždy
 
@@ -20,12 +21,15 @@ závislostmi je leaderboard backend Party Survivors (Cloudflare Worker).
 - **Repo nenese jméno autora** — commity jen jako `6&2 <noreply@6a2games.cz>`, žádná osobní
   jména, e-maily ani účty v souborech (viz `docs/provoz.md`).
 - **Mobil na šířku je first-class** — každý nový UI prvek řeš i pro dotyk.
+- **Změna kódu = `npm run check` → revize chyb a čitelnosti → oprava nálezů → ověření
+  v prohlížeči**, teprve pak commit (postup v `docs/kod.md`). Hook před commitem nikdy neobcházet.
 - Lokální spuštění: `python -m http.server` v kořeni → `http://localhost:8000/index.html`.
 
 ## Rozcestník dokumentace — když… → čti
 
 | Když | Čti |
 |---|---|
+| píšeš nebo měníš kód (norma, kontroly, postup revize) | `docs/kod.md` |
 | pracuješ na hře (i balanc) | `games/<hra>/CLAUDE.md` — načte se sám, jakmile čteš soubor hry; začínáš-li jinak (grep, spuštění skriptu), přečti ho nejdřív |
 | upravuješ úvodní stránku, menu nebo její zvuk | `docs/rozcestnik.md` |
 | přidáváš hru / měníš prvky společné všem hrám (návrat do menu, mobil, náhled odkazu) | `docs/nova-hra.md` |
