@@ -4,10 +4,11 @@
 // Tichý, nerušivý oldschool-arkádový ambient (tlumené „bzučení trafa") — NE hudba.
 // Syntetizováno přes WebAudio (žádný externí soubor), uzly běží trvale.
 // Při najetí myší / focusu na položku menu (.menu-item) se zvuk jemně zesílí
-// a „rozžhaví" (otevře se barva), po odjetí klesne zpět.
+// a „rozžhaví" (otevře se barva) — swell; po odjetí klesne zpět do klidu.
 //
 // Autoplay policy prohlížeče: zvuk se rozezní až po 1. uživatelském gestu.
-// Když je záložka skrytá, ambient se ztiší (nehučí na pozadí).
+// Když je záložka skrytá nebo stránka odchází, kontext se uspí (nehučí na
+// pozadí); po návratu se zase probudí.
 //
 // Laditelné konstanty jsou pohromadě nahoře — měň je „od ucha".
 // window.MenuAmbient.rms() je jen diagnostika (líně připojí analyser; v provozu
@@ -17,17 +18,19 @@
   'use strict';
 
   // ---- Laditelné konstanty (hlasitost / barva / síla swellu) -------------
-  const MASTER_BASE    = 0.022;   // celková hlasitost klidového ambientu (tiše!)
-  const MASTER_HOVER   = 0.05;    // hlasitost při najetí na položku menu
-  const FADE_IN_TAU    = 0.30;    // náběh po 1. gestu (~0,9 s z ticha do base)
-  const SWELL_TAU      = 0.07;    // rychlost swellu na hover (~0,2 s)
-  const VIS_TAU        = 0.15;    // rychlost ztišení/obnovení při změně záložky
+  const MASTER_BASE    = 0.022;   // celková hlasitost v klidu (tiše!)
+  const MASTER_HOVER   = 0.05;    // hlasitost při swellu (najetí na položku menu)
+  const FADE_IN_TAU    = 0.30;    // náběh po 1. gestu (~0,9 s z ticha do klidu)
+  const SWELL_TAU      = 0.07;    // rychlost swellu (~0,2 s)
+  const VIS_TAU        = 0.15;    // ztišení při skrytí záložky — jen pojistka, kdyby se kontext
+                                  // neuspal (uspání zastaví čas kontextu, takže přechod neslyšíš)
 
   const BUZZ_FREQ      = 100;     // Hz – základ „bzučení trafa" (harmonické 100/200/300…)
   const BUZZ_TYPE      = 'sawtooth'; // 'triangle' = měkčí
   const BUZZ_GAIN      = 0.6;
   const BUZZ_CUT_BASE  = 600;     // Hz – lowpass: nízko = tlumené
-  const BUZZ_CUT_HOVER = 1100;    // mírné otevření při hover (jasnější, ne ostré)
+  const BUZZ_CUT_HOVER = 1100;    // mírné otevření při swellu (jasnější, ne ostré)
+  const BUZZ_Q         = 0.7;     // bez rezonančního píku (žádné pískání)
 
   const SUB_FREQ       = 50;      // Hz – podkres pro dobrá repra (na malých neslyšný)
   const SUB_GAIN       = 0.5;
@@ -42,37 +45,46 @@
   const CRT_GAIN       = 0;       // DEFAULTNĚ VYPNUTO (>0 = opatrně zapnout)
   // ------------------------------------------------------------------------
 
+  // ---- Stav ----------------------------------------------------------------
   let ctx = null, master = null, buzzFilter = null, analyser = null;
-  let active = 0;      // kolik položek menu je teď pod myší / ve focusu
-  let hidden = false;  // záložka skrytá
+  let activeItemCount = 0;  // kolik položek menu je teď pod myší / ve focusu
+  let tabHidden = false;
   let started = false;
 
-  function masterTarget() {
-    if (hidden) return 0;
-    return active > 0 ? MASTER_HOVER : MASTER_BASE;
+  // ---- Řízení hlasitosti a barvy -------------------------------------------
+  function targetMasterGain() {
+    if (tabHidden) return 0;
+    return activeItemCount > 0 ? MASTER_HOVER : MASTER_BASE;
   }
   function applyMaster(tau) {
-    if (master) master.gain.setTargetAtTime(masterTarget(), ctx.currentTime, tau);
+    if (master) master.gain.setTargetAtTime(targetMasterGain(), ctx.currentTime, tau);
   }
   function applyCutoff(tau) {
     if (buzzFilter) {
       buzzFilter.frequency.setTargetAtTime(
-        active > 0 ? BUZZ_CUT_HOVER : BUZZ_CUT_BASE, ctx.currentTime, tau);
+        activeItemCount > 0 ? BUZZ_CUT_HOVER : BUZZ_CUT_BASE, ctx.currentTime, tau);
     }
   }
-  // kontext bývá uspaný po návratu do menu / přepnutí záložky → znovu rozezní
-  function resumeIfSuspended() {
-    if (ctx && ctx.state === 'suspended') ctx.resume();
-  }
-  // Uspání kontextu při odchodu/skrytí. Důvod: BĚŽÍCÍ AudioContext brání prohlížeči
-  // uložit stránku do paměti (bfcache). Uspaný kontext je „bfcache-friendly“ → při
-  // návratu (pageshow) se stránka obnoví z paměti a zvuk naskočí BEZ nového gesta
-  // (oprávnění hrát si kontext po prvním gestu pamatuje).
-  function suspendCtx() {
-    if (ctx && ctx.state === 'running') { try { ctx.suspend(); } catch (e) { /* noop */ } }
+  // Swell = hlasitost i barva se mění vždy spolu.
+  function applySwell(tau) {
+    applyMaster(tau);
+    applyCutoff(tau);
   }
 
-  function build() {
+  // ---- Uspání / probuzení kontextu -----------------------------------------
+  // Proč uspávat: BĚŽÍCÍ AudioContext brání prohlížeči uložit stránku do paměti
+  // (bfcache). Uspaný kontext je „bfcache-friendly“ → při návratu (pageshow) se
+  // stránka obnoví z paměti a zvuk se probudí BEZ nového gesta (oprávnění hrát si
+  // kontext po prvním gestu pamatuje). Selhání obojího je neškodné — proto prázdný catch.
+  function wakeCtx() {
+    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+  }
+  function suspendCtx() {
+    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+  }
+
+  // ---- Stavba zvukového grafu ----------------------------------------------
+  function buildAudioGraph() {
     master = ctx.createGain();
     master.gain.setValueAtTime(0, ctx.currentTime); // fade-in z ticha (bez lupnutí)
     master.connect(ctx.destination);
@@ -81,7 +93,7 @@
     buzzFilter = ctx.createBiquadFilter();
     buzzFilter.type = 'lowpass';
     buzzFilter.frequency.setValueAtTime(BUZZ_CUT_BASE, ctx.currentTime);
-    buzzFilter.Q.value = 0.7; // bez rezonančního píku (žádné pískání)
+    buzzFilter.Q.value = BUZZ_Q;
     const buzz = ctx.createOscillator();
     buzz.type = BUZZ_TYPE;
     buzz.frequency.value = BUZZ_FREQ;
@@ -96,7 +108,7 @@
     lfo.frequency.value = LFO_RATE;
     const lfoGain = ctx.createGain();
     lfoGain.gain.value = LFO_DEPTH;
-    lfo.connect(lfoGain).connect(buzzFilter.frequency); // sčítá se s base cutoffem
+    lfo.connect(lfoGain).connect(buzzFilter.frequency); // sčítá se s klidovým cutoffem
     lfo.start();
 
     // 2) sub hum – tělo pro dobrá repra
@@ -109,11 +121,11 @@
     sub.start();
 
     // 3) šumový „vzduch" – loop filtrovaného white noise (white se zacyklí bez lupnutí)
-    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const noiseBuffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     const noise = ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = noiseBuffer;
     noise.loop = true;
     const noiseFilter = ctx.createBiquadFilter();
     noiseFilter.type = 'lowpass';
@@ -134,52 +146,54 @@
       crt.start();
     }
 
-    applyMaster(FADE_IN_TAU); // náběh 0 -> base (resp. hover, je-li myš už nad položkou)
-    applyCutoff(FADE_IN_TAU);
+    applySwell(FADE_IN_TAU); // náběh z ticha do klidu (resp. swellu, je-li myš už nad položkou)
   }
 
+  // ---- Spuštění (1. gesto) --------------------------------------------------
   function start() {
-    if (started) return;
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
     } catch (e) { return; } // WebAudio nepodporováno -> tiché vzdání se
-    if (!ctx) return;
     started = true;
-    build();
-    if (ctx.state === 'suspended') ctx.resume();
+    buildAudioGraph();
+    wakeCtx();
   }
 
-  // --- start (1. gesto) / obnovení (kontext po návratu uspaný) ---
-  // Posluchače ZÁMĚRNĚ neodebíráme: po návratu do menu přes čerstvé načtení
-  // stránky stačí jakékoli gesto a ambient zase naskočí.
+  // Posluchače ZÁMĚRNĚ neodebíráme: po startu každé další gesto probudí uspaný
+  // kontext (např. když se po návratu z bfcache nepodaří probudit bez gesta).
   const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
   function onGesture() {
     if (!started) start();
-    else resumeIfSuspended();
+    else wakeCtx();
   }
   GESTURES.forEach(function (ev) { window.addEventListener(ev, onGesture, true); });
 
-  // --- hover/focus swell na položkách menu ---
-  function enter() { active++; applyMaster(SWELL_TAU); applyCutoff(SWELL_TAU); }
-  function leave() { active = Math.max(0, active - 1); applyMaster(SWELL_TAU); applyCutoff(SWELL_TAU); }
-
-  const items = document.querySelectorAll('.menu-item');
-  for (let k = 0; k < items.length; k++) {
-    items[k].addEventListener('mouseenter', enter);
-    items[k].addEventListener('mouseleave', leave);
-    items[k].addEventListener('focus', enter);  // klávesnice (Tab)
-    items[k].addEventListener('blur', leave);
+  // ---- Swell na položkách menu (myš i klávesnice) ---------------------------
+  function onItemEnter() {
+    activeItemCount++;
+    applySwell(SWELL_TAU);
   }
+  function onItemLeave() {
+    activeItemCount = Math.max(0, activeItemCount - 1);
+    applySwell(SWELL_TAU);
+  }
+  document.querySelectorAll('.menu-item').forEach(function (item) {
+    item.addEventListener('mouseenter', onItemEnter);
+    item.addEventListener('mouseleave', onItemLeave);
+    item.addEventListener('focus', onItemEnter);  // klávesnice (Tab)
+    item.addEventListener('blur', onItemLeave);
+  });
 
-  // --- skrytá záložka → uspat (ticho na pozadí + stránka jde do bfcache);
-  //     návrat → zase rozeznít ---
+  // ---- Události stránky (skrytí záložky, odchod, návrat) -------------------
+  // Skrytá záložka → uspat (ticho na pozadí + stránka jde do bfcache);
+  // znovu viditelná → probudit.
   document.addEventListener('visibilitychange', function () {
-    hidden = document.hidden;
-    if (hidden) {
-      applyMaster(VIS_TAU); // ztiš (pojistka, kdyby suspend selhal)
+    tabHidden = document.hidden;
+    if (tabHidden) {
+      applyMaster(VIS_TAU);
       suspendCtx();
     } else {
-      resumeIfSuspended();
+      wakeCtx();
       applyMaster(VIS_TAU);
     }
   });
@@ -192,12 +206,12 @@
   // nemusí spustit znovu a kontext bývá uspaný, tak ho tu probudíme bez dalšího gesta.
   window.addEventListener('pageshow', function () {
     if (!started) return;
-    hidden = document.hidden;
-    resumeIfSuspended();
+    tabHidden = document.hidden;
+    wakeCtx();
     applyMaster(VIS_TAU);
   });
 
-  // --- diagnostika (jen pro ověření; v provozu se nevolá -> analyser nevznikne) ---
+  // ---- Diagnostika (jen pro ověření; v provozu se nevolá -> analyser nevznikne)
   window.MenuAmbient = {
     rms: function () {
       if (!ctx || !master) return 0;
@@ -206,11 +220,11 @@
         analyser.fftSize = 2048;
         master.connect(analyser); // odbočka za masterem (analyser je koncový uzel)
       }
-      const buf = new Float32Array(analyser.fftSize);
-      analyser.getFloatTimeDomainData(buf);
-      let s = 0;
-      for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
-      return Math.sqrt(s / buf.length);
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      let sumOfSquares = 0;
+      for (let i = 0; i < samples.length; i++) sumOfSquares += samples[i] * samples[i];
+      return Math.sqrt(sumOfSquares / samples.length);
     }
   };
 })();
