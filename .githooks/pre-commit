@@ -1,0 +1,27 @@
+#!/bin/sh
+# Spustí kontroly kódu (scripts/check.js) před commitem, který mění něco jiného
+# než *.md. Zapíná se jednou po naklonování (viz docs/kod.md):
+#   git config core.hooksPath .githooks
+#
+# Kontroluje se pracovní složka, proto musí odpovídat tomu, co jde do commitu:
+# žádné nepřipravené změny ani nové soubory mimo git. Jinak by mohl projít kód,
+# který v commitu není (třeba nový soubor, na který hra odkazuje, ale na webu
+# by chyběl).
+
+if ! git diff --cached --name-only | grep -qvE '\.md$'; then
+    exit 0
+fi
+
+if [ -n "$(git diff --name-only)" ] || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+    echo "pre-commit: pracovní složka neodpovídá commitu — přidej (git add) nebo vrať tyto soubory:" >&2
+    git diff --name-only >&2
+    git ls-files --others --exclude-standard >&2
+    exit 1
+fi
+
+if [ ! -d node_modules ]; then
+    echo "pre-commit: chybí node_modules — spusť v kořeni repa: npm install" >&2
+    exit 1
+fi
+
+node scripts/check.js
