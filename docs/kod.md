@@ -43,7 +43,9 @@ Podle tohohle oddílu posuzuje kód revize čitelnosti.
 
 `scripts/check.js` je jediný zdroj pravdy; spustí:
 
-1. **lint** (ESLint, `eslint.config.cjs`) — chyby, ne formátování; jen soubory v gitu;
+1. **lint** (ESLint, `eslint.config.cjs`) — chyby, ne formátování; jen soubory v gitu.
+   Automatický formátovač (Prettier) záměrně ne: přeformátoval by celý kód a zrušil zarovnané
+   komentáře; formátování hlídá `.editorconfig` a revize čitelnosti;
 2. **paritu hrdinů** Party Survivors (`tools/check-heroes.js`);
 3. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník a každou
    hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce nebo
