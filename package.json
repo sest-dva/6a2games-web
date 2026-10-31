@@ -1,0 +1,16 @@
+{
+  "name": "6a2games-web",
+  "private": true,
+  "description": "Vývojářské nástroje webu 6&2 Games (kontrola kódu, kouřový test). Web sám žádný build nemá.",
+  "scripts": {
+    "check": "node scripts/check.js",
+    "smoke": "node scripts/smoke.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.14.0",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.13.0",
+    "playwright-core": "1.64.1"
+  }
+}

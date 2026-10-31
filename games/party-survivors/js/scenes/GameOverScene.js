@@ -11,7 +11,7 @@ window.GameOverScene = class GameOverScene extends Phaser.Scene {
   }
 
   create() {
-    const { width: W, height: H } = this.scale;
+    const { width: W } = this.scale;
     const r = this.result;
 
     // mobil: zpět na FIT (po herním ENVELOPu) — celá výsledková obrazovka viditelná

@@ -11,6 +11,9 @@ _záloha/
 # Uživatelovy pracovní materiály — jen lokálně, ne na GitHub
 games/party-survivors/_interni/
 ~$*.xlsx
+# Vývojářské nástroje (npm install) — jen lokálně
+node_modules/
+
 # Lokální stav/cache Wrangleru (Cloudflare CLI) — do gitu nepatří
 games/party-survivors/.wrangler/
 

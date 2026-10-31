@@ -17,35 +17,35 @@
   'use strict';
 
   // ---- Laditelné konstanty (hlasitost / barva / síla swellu) -------------
-  var MASTER_BASE    = 0.022;   // celková hlasitost klidového ambientu (tiše!)
-  var MASTER_HOVER   = 0.05;    // hlasitost při najetí na položku menu
-  var FADE_IN_TAU    = 0.30;    // náběh po 1. gestu (~0,9 s z ticha do base)
-  var SWELL_TAU      = 0.07;    // rychlost swellu na hover (~0,2 s)
-  var VIS_TAU        = 0.15;    // rychlost ztišení/obnovení při změně záložky
+  const MASTER_BASE    = 0.022;   // celková hlasitost klidového ambientu (tiše!)
+  const MASTER_HOVER   = 0.05;    // hlasitost při najetí na položku menu
+  const FADE_IN_TAU    = 0.30;    // náběh po 1. gestu (~0,9 s z ticha do base)
+  const SWELL_TAU      = 0.07;    // rychlost swellu na hover (~0,2 s)
+  const VIS_TAU        = 0.15;    // rychlost ztišení/obnovení při změně záložky
 
-  var BUZZ_FREQ      = 100;     // Hz – základ „bzučení trafa" (harmonické 100/200/300…)
-  var BUZZ_TYPE      = 'sawtooth'; // 'triangle' = měkčí
-  var BUZZ_GAIN      = 0.6;
-  var BUZZ_CUT_BASE  = 600;     // Hz – lowpass: nízko = tlumené
-  var BUZZ_CUT_HOVER = 1100;    // mírné otevření při hover (jasnější, ne ostré)
+  const BUZZ_FREQ      = 100;     // Hz – základ „bzučení trafa" (harmonické 100/200/300…)
+  const BUZZ_TYPE      = 'sawtooth'; // 'triangle' = měkčí
+  const BUZZ_GAIN      = 0.6;
+  const BUZZ_CUT_BASE  = 600;     // Hz – lowpass: nízko = tlumené
+  const BUZZ_CUT_HOVER = 1100;    // mírné otevření při hover (jasnější, ne ostré)
 
-  var SUB_FREQ       = 50;      // Hz – podkres pro dobrá repra (na malých neslyšný)
-  var SUB_GAIN       = 0.5;
+  const SUB_FREQ       = 50;      // Hz – podkres pro dobrá repra (na malých neslyšný)
+  const SUB_GAIN       = 0.5;
 
-  var NOISE_GAIN     = 0.28;    // jemný šumový „vzduch"
-  var NOISE_CUT      = 400;     // Hz – lowpass šumu
+  const NOISE_GAIN     = 0.28;    // jemný šumový „vzduch"
+  const NOISE_CUT      = 400;     // Hz – lowpass šumu
 
-  var LFO_RATE       = 0.15;    // Hz – pomalé „dýchání" barvy
-  var LFO_DEPTH      = 120;     // Hz – rozkmit cutoffu buzz filtru
+  const LFO_RATE       = 0.15;    // Hz – pomalé „dýchání" barvy
+  const LFO_DEPTH      = 120;     // Hz – rozkmit cutoffu buzz filtru
 
-  var CRT_FREQ       = 7500;    // Hz – vysoký CRT třpyt
-  var CRT_GAIN       = 0;       // DEFAULTNĚ VYPNUTO (>0 = opatrně zapnout)
+  const CRT_FREQ       = 7500;    // Hz – vysoký CRT třpyt
+  const CRT_GAIN       = 0;       // DEFAULTNĚ VYPNUTO (>0 = opatrně zapnout)
   // ------------------------------------------------------------------------
 
-  var ctx = null, master = null, buzzFilter = null, analyser = null;
-  var active = 0;      // kolik položek menu je teď pod myší / ve focusu
-  var hidden = false;  // záložka skrytá
-  var started = false;
+  let ctx = null, master = null, buzzFilter = null, analyser = null;
+  let active = 0;      // kolik položek menu je teď pod myší / ve focusu
+  let hidden = false;  // záložka skrytá
+  let started = false;
 
   function masterTarget() {
     if (hidden) return 0;
@@ -82,53 +82,53 @@
     buzzFilter.type = 'lowpass';
     buzzFilter.frequency.setValueAtTime(BUZZ_CUT_BASE, ctx.currentTime);
     buzzFilter.Q.value = 0.7; // bez rezonančního píku (žádné pískání)
-    var buzz = ctx.createOscillator();
+    const buzz = ctx.createOscillator();
     buzz.type = BUZZ_TYPE;
     buzz.frequency.value = BUZZ_FREQ;
-    var buzzGain = ctx.createGain();
+    const buzzGain = ctx.createGain();
     buzzGain.gain.value = BUZZ_GAIN;
     buzz.connect(buzzFilter).connect(buzzGain).connect(master);
     buzz.start();
 
     // pomalé LFO -> rozkmit cutoffu (timbrové „dýchání", ne tremolo na hlasitosti)
-    var lfo = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
     lfo.type = 'sine';
     lfo.frequency.value = LFO_RATE;
-    var lfoGain = ctx.createGain();
+    const lfoGain = ctx.createGain();
     lfoGain.gain.value = LFO_DEPTH;
     lfo.connect(lfoGain).connect(buzzFilter.frequency); // sčítá se s base cutoffem
     lfo.start();
 
     // 2) sub hum – tělo pro dobrá repra
-    var sub = ctx.createOscillator();
+    const sub = ctx.createOscillator();
     sub.type = 'sine';
     sub.frequency.value = SUB_FREQ;
-    var subGain = ctx.createGain();
+    const subGain = ctx.createGain();
     subGain.gain.value = SUB_GAIN;
     sub.connect(subGain).connect(master);
     sub.start();
 
     // 3) šumový „vzduch" – loop filtrovaného white noise (white se zacyklí bez lupnutí)
-    var buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
-    var d = buf.getChannelData(0);
-    for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    var noise = ctx.createBufferSource();
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
     noise.buffer = buf;
     noise.loop = true;
-    var noiseFilter = ctx.createBiquadFilter();
+    const noiseFilter = ctx.createBiquadFilter();
     noiseFilter.type = 'lowpass';
     noiseFilter.frequency.value = NOISE_CUT;
-    var noiseGain = ctx.createGain();
+    const noiseGain = ctx.createGain();
     noiseGain.gain.value = NOISE_GAIN;
     noise.connect(noiseFilter).connect(noiseGain).connect(master);
     noise.start();
 
     // 4) volitelný CRT třpyt (default vypnuto)
     if (CRT_GAIN > 0) {
-      var crt = ctx.createOscillator();
+      const crt = ctx.createOscillator();
       crt.type = 'sine';
       crt.frequency.value = CRT_FREQ;
-      var crtGain = ctx.createGain();
+      const crtGain = ctx.createGain();
       crtGain.gain.value = CRT_GAIN;
       crt.connect(crtGain).connect(master);
       crt.start();
@@ -152,7 +152,7 @@
   // --- start (1. gesto) / obnovení (kontext po návratu uspaný) ---
   // Posluchače ZÁMĚRNĚ neodebíráme: po návratu do menu přes čerstvé načtení
   // stránky stačí jakékoli gesto a ambient zase naskočí.
-  var GESTURES = ['pointerdown', 'keydown', 'touchstart'];
+  const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
   function onGesture() {
     if (!started) start();
     else resumeIfSuspended();
@@ -163,8 +163,8 @@
   function enter() { active++; applyMaster(SWELL_TAU); applyCutoff(SWELL_TAU); }
   function leave() { active = Math.max(0, active - 1); applyMaster(SWELL_TAU); applyCutoff(SWELL_TAU); }
 
-  var items = document.querySelectorAll('.menu-item');
-  for (var k = 0; k < items.length; k++) {
+  const items = document.querySelectorAll('.menu-item');
+  for (let k = 0; k < items.length; k++) {
     items[k].addEventListener('mouseenter', enter);
     items[k].addEventListener('mouseleave', leave);
     items[k].addEventListener('focus', enter);  // klávesnice (Tab)
@@ -206,10 +206,10 @@
         analyser.fftSize = 2048;
         master.connect(analyser); // odbočka za masterem (analyser je koncový uzel)
       }
-      var buf = new Float32Array(analyser.fftSize);
+      const buf = new Float32Array(analyser.fftSize);
       analyser.getFloatTimeDomainData(buf);
-      var s = 0;
-      for (var i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+      let s = 0;
+      for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
       return Math.sqrt(s / buf.length);
     }
   };

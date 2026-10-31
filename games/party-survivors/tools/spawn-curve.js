@@ -24,7 +24,6 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(dataPath, 'utf8'), sandbox, { filename: 'data.js' });
 const B = sandbox.PS.BALANCE;
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const avgStr = (tier) => Math.max(1, tier - 0.55); // mix 60/25/15 % tier/-1/-2
 
 // průměrný násobič proudu: surge amortizovaná do času + horda rozpočítaná

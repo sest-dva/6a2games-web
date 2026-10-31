@@ -265,18 +265,18 @@
     // odkryje menu. Samotný zvuk spouští menu-ambient.js (jeho gesture-listener
     // na window) — tady jen uklidíme překryv a vrátíme menu do hry (sundáme inert).
     (function () {
-      var overlay = document.getElementById('enter-overlay');
+      const overlay = document.getElementById('enter-overlay');
       if (!overlay) return;
-      var nav = document.querySelector('nav');
-      var GESTURES = ['pointerdown', 'keydown', 'touchstart'];
-      var done = false;
+      const nav = document.querySelector('nav');
+      const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
+      let done = false;
       function dismiss() {
         if (done) return;
         done = true;
         GESTURES.forEach(function (ev) { window.removeEventListener(ev, dismiss, true); });
         if (nav) nav.removeAttribute('inert');
         overlay.classList.add('hidden');
-        var hide = function () { overlay.style.display = 'none'; };
+        const hide = function () { overlay.style.display = 'none'; };
         overlay.addEventListener('transitionend', hide, { once: true });
         setTimeout(hide, 500); // fallback, kdyby transitionend nedorazil
       }
