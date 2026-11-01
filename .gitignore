@@ -8,8 +8,9 @@ postup.md
 # Dočasné zálohy před úpravou souborů mimo git
 _záloha/
 
-# Uživatelovy pracovní materiály — jen lokálně, ne na GitHub
-games/party-survivors/_interni/
+# Soukromé podklady a know-how (návrhy her, pracovní materiály uživatele, originály zvuků)
+# — jen lokálně, ne na GitHub; kořenová _interni/<hra>/ i _interni/ uvnitř složek her
+_interni/
 ~$*.xlsx
 # Vývojářské nástroje (npm install) — jen lokálně
 node_modules/

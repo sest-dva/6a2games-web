@@ -1,7 +1,7 @@
 # Nová hra — zásady, povinný kontrakt herní stránky, šablona dokumentace
 
-Kdy číst: při přidávání hry a při změně prvků, které mají všechny hry společné (návrat do menu,
-mobil, celá obrazovka, náhled odkazu).
+Kdy číst: při návrhu a přidávání hry a při změně prvků, které mají všechny hry společné (návrat
+do menu, mobil, celá obrazovka, náhled odkazu).
 
 ## Zásady vývoje
 
@@ -57,6 +57,28 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
 6. Řádek do seznamu her v kořenovém `README.md`.
 7. Proklik lokálně (PC i mobil na šířku: návrat do menu, otočení, celá obrazovka), pak push
    (viz [`provoz.md`](provoz.md)).
+
+## Hra ve vývoji (nevydaná)
+
+Platí od prvního nápadu do vydání hry.
+
+- **Návrhové know-how mimo git.** Koncept, mechaniky a proč, humor, skórování, podklady pro
+  spolupracovníky, prompty a HTML náhledy vizuálu, postup práce na hře (`postup.md`) a originály
+  zvuků (WAV) žijí v **`_interni/<hra>/`** v kořeni repa (pravidlo `_interni/` v `.gitignore`;
+  bez zálohy — jen na tomto počítači). Do gitu jde jen kód, jeho dokumentace (`README.md`,
+  `CLAUDE.md` hry) a komprimované zvuky.
+- **Složka `games/<hra>/` vzniká až s první herní stránkou** — kouřový test selže pro každou
+  podsložku `games/` bez záznamu v `GAME_PAGES`. Jméno hry proto volit před založením složky
+  (název složky = adresa na webu).
+- **Heslo.** Nevydaná stránka se otevře až po zadání hesla, které je přímo v kódu — jen zábrana
+  náhodnému návštěvníkovi, kdo čte kód, heslo vidí. Zadané heslo si stránka pamatuje
+  v `localStorage` (v `try/catch`, klíč s prefixem hry); kouřový test tuhle značku nastaví před
+  načtením stránky. Heslo odebrat při vydání; do menu rozcestníku hra až při vydání.
+- **Zvuky.** Autorské originály do `_interni/<hra>/zvuky/`, do hry komprimované (vzor Party
+  Survivors, `tools/build-music.js`); zástupné a doplňkové samply jen s licencí **CC0** a se
+  zapsaným zdrojem (v `README.md` hry).
+- Testování lidmi přes heslo potřebuje hru na webu → push rozdělané hry je nasazení jako každé
+  jiné (souhlas uživatele, [`provoz.md`](provoz.md)).
 
 ## Šablona dokumentace hry
 
