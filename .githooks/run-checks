@@ -1,0 +1,26 @@
+#!/bin/sh
+# Společný závěr hooků pre-commit, pre-merge-commit a pre-push: ověří, že se
+# kontroluje přesně to, co jde do gitu, a spustí kontroly kódu (scripts/check.js).
+# Git sám tenhle soubor nespouští.
+#
+#   run-checks <jméno hooku>    (jméno jen do hlášek)
+#
+# Kontroluje se pracovní složka, proto nesmí mít nepřipravené změny ani nové
+# soubory mimo git. Jinak by mohl projít kód, který v commitu není (třeba nový
+# soubor, na který hra odkazuje, ale na webu by chyběl).
+
+hook_name=$1
+
+if [ -n "$(git diff --name-only)" ] || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+  echo "$hook_name: pracovní složka má změny, které v commitu nejsou — zahrň je do commitu, nebo je odlož či vrať:" >&2
+  git diff --name-only >&2
+  git ls-files --others --exclude-standard >&2
+  exit 1
+fi
+
+if [ ! -d node_modules ]; then
+  echo "$hook_name: chybí node_modules — spusť v kořeni repa: npm install" >&2
+  exit 1
+fi
+
+exec node scripts/check.js

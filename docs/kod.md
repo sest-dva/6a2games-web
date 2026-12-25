@@ -81,17 +81,27 @@ starému hernímu kódu se testy zpětně nedopisují — jen při opravě chyby
    komentáře; formátování hlídá `.editorconfig` a revize čitelnosti;
 2. **paritu hrdinů** Party Survivors (`tools/check-heroes.js`);
 3. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník a každou
-   hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce nebo
-   `console.error`. Phaser bere ze skutečného CDN (ověří i SRI), proto potřebuje internet.
-
-Hook `.githooks/pre-commit` je spustí před každým commitem, který mění něco jiného než `*.md`,
-a při chybě commit zablokuje. Pracovní složka musí odpovídat commitu (nic nepřipraveného, žádný
-nový soubor mimo git). **Hook nikdy neobcházet (`--no-verify`).**
+   hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce, `console.error`
+   nebo na souboru webu, který chybí v gitu (i když na disku je). Phaser bere ze skutečného CDN (ověří i SRI), proto potřebuje internet.
 
 Po naklonování (jednou): `npm install` a `git config core.hooksPath .githooks` v kořeni repa.
 
 **Nová hra** musí mít záznam v `GAME_PAGES` ve `scripts/smoke.js` (jak ji spustit a chvíli
 hrát) — jinak kouřový test selže.
+
+### Hooky gitu
+
+Hooky v `.githooks/` spouštějí kontroly samy a při chybě akci zablokují. Změny jen v `*.md`
+projdou bez kontrol. **Nikdy je neobcházet (`--no-verify`).**
+
+- `pre-commit` — každý `git commit`, i ten, kterým se dokončuje sloučení s konfliktem;
+- `pre-merge-commit` — sloučení bez konfliktu (`git merge`), u kterého git `pre-commit` nevolá;
+- `pre-push` — push na `main`, tedy nasazení. Zachytí i sloučení rychlým posunem (fast-forward),
+  u kterého žádný jiný hook neběží.
+
+Kontroluje se pracovní složka, proto musí odpovídat commitu: nic nepřipraveného, žádný nový soubor
+mimo git; při pushi navíc rozbalený právě pushovaný commit a nic připraveného k dalšímu.
+Společný závěr hooků je v `run-checks`.
 
 ### Hook po úpravě souboru (Claude Code)
 
@@ -186,5 +196,8 @@ nevymýšlej nálezy.
 Při změně souboru, který tu není, se čte celý (viz krok 3).
 
 - `menu-ambient.js`
+- `scripts/smoke.js`
+- `scripts/check.js`
+- `.githooks/` (všechny čtyři soubory)
 - `scripts/hook-lint.js`
 - `eslint.config.cjs`

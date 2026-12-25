@@ -7,8 +7,10 @@ Kdy číst: před `git push`, při práci s doménou nebo DNS, když web nejede.
 - Repo je `sest-dva/6a2games-web` (GitHub organizace `sest-dva`).
 - **GitHub Pages servíruje repo přímo z větve `main` (kořen)**, vlastní doména přes soubor `CNAME`.
   Žádný build krok ani CI → **deploy = `git push` na `main`**. Push je tedy rovnou ostrý web
-  (změna se projeví během pár minut). Jedinou pojistkou je lokální kontrola před commitem
-  (hook, viz [`kod.md`](kod.md#kontroly-npm-run-check)) — na GitHubu žádná kontrola neběží.
+  (změna se projeví během pár minut). Jedinou pojistkou jsou lokální kontroly před
+  commitem, sloučením a pushem na `main` (hooky, viz [`kod.md`](kod.md#hooky-gitu)) — na GitHubu
+  žádná kontrola neběží. Pushuje se ze složky, kde je `main` rozbalený a čistý, jinak hook push
+  odmítne.
 - Leaderboard backend Party Survivors se nasazuje zvlášť (Cloudflare) —
   viz [`games/party-survivors/leaderboard-server/README.md`](../games/party-survivors/leaderboard-server/README.md).
 

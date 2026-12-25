@@ -1,0 +1,6 @@
+#!/bin/sh
+# Slučovací commit (git merge) hook pre-commit nespouští — git místo něj volá tenhle.
+# Platí stejné podmínky. Sloučení s konfliktem se dokončuje přes git commit, tam
+# běží pre-commit; rychlý posun (fast-forward) nevolá nic, ten hlídá až pre-push.
+
+exec "$(dirname "$0")/pre-commit" pre-merge-commit

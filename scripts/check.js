@@ -1,9 +1,9 @@
 // ============================================================
 // Všechny kontroly kódu najednou — jediný zdroj pravdy (viz docs/kod.md).
 // ------------------------------------------------------------
-// Spouští se ručně (npm run check) a hookem .githooks/pre-commit před každým
-// commitem, který mění kód. Proběhnou všechny kontroly, i když některá
-// předchozí selže, aby jeden běh ohlásil všechny problémy.
+// Spouští se ručně (npm run check) a hooky gitu v .githooks/ před commitem,
+// sloučením a pushem na main, které mění kód. Proběhnou všechny kontroly,
+// i když některá předchozí selže, aby jeden běh ohlásil všechny problémy.
 //
 // Spuštění:  node scripts/check.js
 //   exit 0 = vše prošlo, exit 1 = něco selhalo (vypíše co).

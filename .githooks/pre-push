@@ -1,0 +1,41 @@
+#!/bin/sh
+# Push na main = nasazení na ostrý web, proto se před ním kontroly spustí znovu.
+# Zachytí i to, co jiné hooky nevidí: sloučení rychlým posunem (fast-forward) nebo
+# commit z klonu bez zapnutých hooků. Push jiných větví a push, který mění jen
+# *.md, projde bez kontrol.
+#
+# Git posílá na vstup řádky: <místní ref> <místní commit> <vzdálený ref> <vzdálený commit>
+
+pushed_commit=
+while read -r _local_ref local_commit remote_ref remote_commit; do
+  if [ "$remote_ref" = refs/heads/main ]; then
+    pushed_commit=$local_commit
+    deployed_commit=$remote_commit
+  fi
+done
+
+if [ -z "$pushed_commit" ]; then
+  exit 0
+fi
+
+# Mění-li push proti nasazenému stavu jen *.md, kontroly se přeskočí. Když nasazený
+# commit v místním repu chybí, rozdíl zjistit nejde a kontroluje se vše.
+# (--no-renames: kód přejmenovaný na *.md je pořád změna kódu.)
+if changed_files=$(git diff --name-only --no-renames "$deployed_commit" "$pushed_commit" 2>/dev/null); then
+  if ! echo "$changed_files" | grep -qvE '\.md$'; then
+    exit 0
+  fi
+fi
+
+# Kontroluje se pracovní složka, musí tedy odpovídat pushovanému commitu.
+# Nepřipravené změny a nové soubory ověří až run-checks.
+if [ "$pushed_commit" != "$(git rev-parse HEAD)" ]; then
+  echo "pre-push: v téhle složce je rozbalený jiný commit, než se pushuje na main — pushuj ze složky, kde je main." >&2
+  exit 1
+fi
+if ! git diff --cached --quiet; then
+  echo "pre-push: ve složce jsou změny připravené k commitu, které se nepushují — commitni je, nebo je odlož." >&2
+  exit 1
+fi
+
+exec "$(dirname "$0")/run-checks" pre-push
