@@ -11,6 +11,9 @@
 // ostatní externí požadavky (fonty, žebříček) se blokují, hlášky o nich se
 // ignorují.
 //
+// Co test nepozná: jestli se hra opravdu rozběhla (sleduje jen chyby) a jestli
+// funguje ovládání dotykem (mobil se jen vykreslí, hraje se myší a klávesami).
+//
 // Nová hra ve složce games/ musí mít záznam v GAME_PAGES, jinak test selže.
 //
 // Spuštění:  node scripts/smoke.js   (nebo v rámci npm run check)
@@ -26,8 +29,9 @@ const { chromium } = require('playwright-core');
 const ROOT = path.resolve(__dirname, '..');
 const LOAD_TIMEOUT_MS = 15000;
 const SETTLE_MS = 1000;           // po načtení: doběhnou úvodní animace a časovače
-const PLAY_MS = 4000;             // jak dlouho hra běží v Pongu
-const PLAY_PER_HERO_MS = 1500;    // Party Survivors: každý hrdina (jiný útok) hraje zvlášť
+const HUB_PLAY_MS = 1000;         // rozcestník: jak dlouho zní swell po najetí na položku
+const PONG_PLAY_MS = 4000;        // Pong: jak dlouho běží zápas
+const SURVIVORS_PLAY_PER_HERO_MS = 1500; // Party Survivors: každý hrdina (jiný útok) hraje zvlášť
 
 // Externí požadavky, které smí projít (vše ostatní se zablokuje)
 const ALLOWED_EXTERNAL = ['https://cdn.jsdelivr.net/npm/phaser@'];
@@ -62,7 +66,7 @@ const HUB_PAGE = {
   async play(page) {
     await page.mouse.click(5, 5);
     await page.hover('.menu-item');
-    await page.waitForTimeout(SETTLE_MS);
+    await page.waitForTimeout(HUB_PLAY_MS);
   },
 };
 
@@ -76,7 +80,7 @@ const GAME_PAGES = {
     async play(page) {
       for (const key of ['1', '2', '3', ' ']) await page.keyboard.press(key);
       await page.keyboard.down('ArrowUp');
-      await page.waitForTimeout(PLAY_MS);
+      await page.waitForTimeout(PONG_PLAY_MS);
       await page.keyboard.up('ArrowUp');
     },
   },
@@ -97,7 +101,7 @@ const GAME_PAGES = {
           scenes.getScenes(true).forEach(s => scenes.stop(s.scene.key));
           scenes.start('Game', { heroId: id });
         }, heroId);
-        await page.waitForTimeout(PLAY_PER_HERO_MS);
+        await page.waitForTimeout(SURVIVORS_PLAY_PER_HERO_MS);
       }
     },
   },
@@ -124,11 +128,30 @@ function startServer() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+// ---------- Kontrola stránek ----------
 // Každá složka v games/ musí mít v testu záznam — jinak by nová hra prošla netestovaná.
 function findUntestedGames() {
   return fs.readdirSync(path.join(ROOT, 'games'), { withFileTypes: true })
     .filter(entry => entry.isDirectory() && !GAME_PAGES[entry.name])
     .map(entry => entry.name);
+}
+
+function isAllowedExternal(url) {
+  return ALLOWED_EXTERNAL.some(prefix => url.startsWith(prefix));
+}
+
+// Zapisuje do errors každou chybu, kterou stránka od téhle chvíle ohlásí.
+function collectErrors(page, errors) {
+  page.on('pageerror', err => errors.push(err.stack || err.message));
+  page.on('console', msg => {
+    // Zablokované externí zdroje hlásí prohlížeč jako console.error — ty nejsou chybou webu.
+    if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) errors.push(msg.text());
+  });
+  page.on('requestfailed', req => {
+    if (isAllowedExternal(req.url())) {
+      errors.push(`Nenačetl se ${req.url()} (${req.failure().errorText}) — zkontroluj připojení k internetu.`);
+    }
+  });
 }
 
 // Otevře stránku v dané velikosti, zahraje ji a vrátí seznam nalezených chyb.
@@ -137,20 +160,10 @@ async function checkPage(browser, baseUrl, pageDef, viewport) {
   const errors = [];
   await context.route('**/*', route => {
     const url = route.request().url();
-    const allowed = url.startsWith(baseUrl) || ALLOWED_EXTERNAL.some(prefix => url.startsWith(prefix));
-    return allowed ? route.continue() : route.abort('blockedbyclient');
+    return url.startsWith(baseUrl) || isAllowedExternal(url) ? route.continue() : route.abort('blockedbyclient');
   });
   const page = await context.newPage();
-  page.on('pageerror', err => errors.push(err.stack || err.message));
-  page.on('console', msg => {
-    // Zablokované externí zdroje hlásí prohlížeč jako console.error — ty nejsou chybou webu.
-    if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) errors.push(msg.text());
-  });
-  page.on('requestfailed', req => {
-    if (ALLOWED_EXTERNAL.some(prefix => req.url().startsWith(prefix))) {
-      errors.push(`Nenačetl se ${req.url()} (${req.failure().errorText}) — zkontroluj připojení k internetu.`);
-    }
-  });
+  collectErrors(page, errors);
 
   try {
     await page.goto(baseUrl + pageDef.path, { waitUntil: 'load', timeout: LOAD_TIMEOUT_MS });
@@ -164,6 +177,7 @@ async function checkPage(browser, baseUrl, pageDef, viewport) {
   return errors;
 }
 
+// ---------- Běh ----------
 async function main() {
   const untested = findUntestedGames();
   if (untested.length) {
@@ -181,14 +195,14 @@ async function main() {
   const server = await startServer();
   const baseUrl = `http://127.0.0.1:${server.address().port}/`;
 
-  let failed = 0;
+  let anyFailed = false;
   try {
     for (const pageDef of [HUB_PAGE, ...Object.values(GAME_PAGES)]) {
       for (const viewport of VIEWPORTS) {
         const errors = await checkPage(browser, baseUrl, pageDef, viewport);
         const label = `${pageDef.name} (${viewport.name})`;
         if (errors.length) {
-          failed++;
+          anyFailed = true;
           console.error(`✗ ${label}`);
           errors.forEach(e => console.error('    ' + e));
         } else {
@@ -200,7 +214,7 @@ async function main() {
     await browser.close();
     server.close();
   }
-  return failed ? 1 : 0;
+  return anyFailed ? 1 : 0;
 }
 
 main().then(code => process.exit(code), err => {
