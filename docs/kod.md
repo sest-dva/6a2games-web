@@ -186,3 +186,5 @@ nevymýšlej nálezy.
 Při změně souboru, který tu není, se čte celý (viz krok 3).
 
 - `menu-ambient.js`
+- `scripts/hook-lint.js`
+- `eslint.config.cjs`

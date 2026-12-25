@@ -12,10 +12,13 @@ const js = require('@eslint/js');
 const globals = require('globals');
 const html = require('eslint-plugin-html');
 
-const ERROR_RULES = {
+// Úpravy doporučené sady pravidel platné pro celý projekt.
+const PROJECT_RULES = {
   eqeqeq: ['error', 'always', { null: 'ignore' }],
   'no-var': 'error',
   'prefer-const': ['error', { destructuring: 'all' }],
+  // Nepoužité parametry a chyba v catch se nehlásí: zpětná volání (Phaser, události) mají
+  // parametry dané signaturou a kód píše catch (e) i tam, kde chybu dál nepotřebuje.
   'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
   // Prázdný catch je v projektu záměrný (localStorage v soukromém režimu, audio).
   'no-empty': ['error', { allowEmptyCatch: true }],
@@ -26,7 +29,7 @@ const ERROR_RULES = {
 module.exports = [
   {
     ...js.configs.recommended,
-    rules: { ...js.configs.recommended.rules, ...ERROR_RULES },
+    rules: { ...js.configs.recommended.rules, ...PROJECT_RULES },
   },
 
   // Web: klasické skripty v prohlížeči (žádné moduly)
