@@ -1,13 +1,13 @@
 // ============================================================
 // Kouřový test webu — každá stránka se načte a hry chvíli hrají bez chyby.
 // ------------------------------------------------------------
-// Spustí malý statický server nad kořenem repa a v nainstalovaném Google Chromu
+// Spustí malý statický server nad soubory v gitu a v nainstalovaném Google Chromu
 // (bez okna, přes playwright-core) otevře rozcestník a každou hru na PC i jako
 // mobil na šířku s dotykem. Hry navíc spustí a nechá pár sekund běžet, protože
 // většina kódu běží až ve hře, ne v menu.
 //
-// Chyba = nezachycená výjimka nebo zamítnutý promise na stránce, nebo
-// console.error. Phaser se načítá ze skutečného CDN (ověří se i SRI hash);
+// Chyba = nezachycená výjimka nebo zamítnutý promise na stránce, console.error,
+// nebo soubor webu, který chybí v gitu (na ostrém webu by nebyl). Phaser se načítá ze skutečného CDN (ověří se i SRI hash);
 // ostatní externí požadavky (fonty, žebříček) se blokují, hlášky o nich se
 // ignorují.
 //
@@ -21,6 +21,7 @@
 // ============================================================
 'use strict';
 /* global window, PS -- funkce předané do page.evaluate běží v prohlížeči */
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -107,21 +108,27 @@ const GAME_PAGES = {
   },
 };
 
-// ---------- Statický server nad kořenem repa ----------
+// ---------- Statický server nad soubory v gitu ----------
+// Cesty s lomítky a přesnou velikostí písmen, jak je bude rozlišovat i GitHub Pages.
+function listTrackedFiles() {
+  return new Set(execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean));
+}
+
+// Soubor mimo git server nevydá, i když na disku je — na webu by taky chyběl.
 function startServer() {
+  const trackedFiles = listTrackedFiles();
   const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    const filePath = path.join(ROOT, urlPath);
-    if (!filePath.startsWith(ROOT + path.sep)) {
-      res.writeHead(403).end();
+    const repoPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname).slice(1);
+    if (!trackedFiles.has(repoPath)) {
+      res.writeHead(404).end();
       return;
     }
-    fs.readFile(filePath, (err, data) => {
+    fs.readFile(path.join(ROOT, repoPath), (err, data) => {
       if (err) {
         res.writeHead(404).end();
         return;
       }
-      const type = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+      const type = MIME_TYPES[path.extname(repoPath).toLowerCase()] || 'application/octet-stream';
       res.writeHead(200, { 'Content-Type': type }).end(data);
     });
   });
@@ -141,11 +148,17 @@ function isAllowedExternal(url) {
 }
 
 // Zapisuje do errors každou chybu, kterou stránka od téhle chvíle ohlásí.
-function collectErrors(page, errors) {
+function collectErrors(page, baseUrl, errors) {
   page.on('pageerror', err => errors.push(err.stack || err.message));
   page.on('console', msg => {
     // Zablokované externí zdroje hlásí prohlížeč jako console.error — ty nejsou chybou webu.
+    // Stejnou hlášku má i chybějící soubor webu, ten zachytí (i se jménem) 'response' níž.
     if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) errors.push(msg.text());
+  });
+  page.on('response', response => {
+    if (response.url().startsWith(baseUrl) && response.status() >= 400) {
+      errors.push(`Soubor webu chybí nebo není v gitu: ${response.url().slice(baseUrl.length)} (${response.status()})`);
+    }
   });
   page.on('requestfailed', req => {
     if (isAllowedExternal(req.url())) {
@@ -163,7 +176,7 @@ async function checkPage(browser, baseUrl, pageDef, viewport) {
     return url.startsWith(baseUrl) || isAllowedExternal(url) ? route.continue() : route.abort('blockedbyclient');
   });
   const page = await context.newPage();
-  collectErrors(page, errors);
+  collectErrors(page, baseUrl, errors);
 
   try {
     await page.goto(baseUrl + pageDef.path, { waitUntil: 'load', timeout: LOAD_TIMEOUT_MS });
