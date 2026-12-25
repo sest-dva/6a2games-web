@@ -76,11 +76,12 @@
   // (bfcache). Uspaný kontext je „bfcache-friendly“ → při návratu (pageshow) se
   // stránka obnoví z paměti a zvuk se probudí BEZ nového gesta (oprávnění hrát si
   // kontext po prvním gestu pamatuje). Selhání obojího je neškodné — proto prázdný catch.
+  // Promise.resolve: ve starém Safari (webkitAudioContext) nemusí resume/suspend vracet promise.
   function wakeCtx() {
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx && ctx.state === 'suspended') Promise.resolve(ctx.resume()).catch(() => {});
   }
   function suspendCtx() {
-    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+    if (ctx && ctx.state === 'running') Promise.resolve(ctx.suspend()).catch(() => {});
   }
 
   // ---- Stavba zvukového grafu ----------------------------------------------
