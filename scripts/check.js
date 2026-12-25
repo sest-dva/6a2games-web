@@ -17,8 +17,9 @@ const ROOT = path.resolve(__dirname, '..');
 
 // Lintují se jen soubory v gitu — lokální složky mimo git (.wrangler/, _interni/…) ne.
 async function lint() {
-  const files = execFileSync('git', ['ls-files', '*.js', '*.cjs', '*.html'], { cwd: ROOT, encoding: 'utf8' })
-    .split('\n')
+  // -z: bez něj git názvy s diakritikou vypíše v uvozovkách a zakódované
+  const files = execFileSync('git', ['ls-files', '-z', '*.js', '*.cjs', '*.html'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\0')
     .filter(Boolean);
   const eslint = new ESLint({ cwd: ROOT });
   const results = await eslint.lintFiles(files);
@@ -42,7 +43,12 @@ async function main() {
   const failed = [];
   for (const check of CHECKS) {
     console.log(`==> ${check.name}`);
-    if (!(await check.run())) failed.push(check.name);
+    try {
+      if (!(await check.run())) failed.push(check.name);
+    } catch (err) {
+      console.error(err);
+      failed.push(check.name);
+    }
   }
   if (failed.length) {
     console.error(`Kontroly selhaly: ${failed.join(', ')}`);
