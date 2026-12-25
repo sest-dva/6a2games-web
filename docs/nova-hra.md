@@ -70,6 +70,14 @@ Platí od prvního nápadu do vydání hry.
 - **Složka `games/<hra>/` vzniká až s první herní stránkou** — kouřový test selže pro každou
   podsložku `games/` bez záznamu v `GAME_PAGES`. Jméno hry proto volit před založením složky
   (název složky = adresa na webu).
+- **Hra jen lokálně (bez nasazení).** Nemá-li být rozdělaná hra na webu vůbec, vyvíjí se na
+  vlastní větvi ve **vlastní pracovní složce** (`git worktree add ../<složka> -b <větev>`), ne
+  přepínáním větví v hlavní složce. Po přepnutí zpět by totiž ve složce hry zůstaly soubory mimo
+  git (`node_modules`, `.wrangler`), kouřový test by kvůli nim hlásil hru bez záznamu a blokoval
+  commity na `main`; s větví by navíc zmizel `.gitignore` serveru hry a jeho lokální klíč by se
+  nabízel k přidání do gitu. Nová složka potřebuje vlastní `npm install` a má vlastní `postup.md`,
+  `CLAUDE.local.md` a `_interni/` (všechno mimo git). Heslo není potřeba, dokud se větev
+  nepushuje. Změny z `main` do větve průběžně přebírat (`git merge main`).
 - **Heslo.** Nevydaná stránka se otevře až po zadání hesla, které je přímo v kódu — jen zábrana
   náhodnému návštěvníkovi, kdo čte kód, heslo vidí. Zadané heslo si stránka pamatuje
   v `localStorage` (v `try/catch`, klíč s prefixem hry); kouřový test tuhle značku nastaví před

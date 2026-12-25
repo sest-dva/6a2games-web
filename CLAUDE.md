@@ -33,7 +33,7 @@ leaderboard backend Party Survivors (Cloudflare Worker) a vývojářské kontrol
 | pracuješ na hře (i balanc) | `games/<hra>/CLAUDE.md` — načte se sám, jakmile čteš soubor hry; začínáš-li jinak (grep, spuštění skriptu), přečti ho nejdřív |
 | upravuješ úvodní stránku, menu nebo její zvuk | `docs/rozcestnik.md` |
 | přidáváš hru / měníš prvky společné všem hrám (návrat do menu, mobil, náhled odkazu) | `docs/nova-hra.md` |
-| navrhuješ novou hru nebo pracuješ na nevydané (za heslem) | `_interni/<hra>/vize.md` + `postup.md` (mimo git) a `docs/nova-hra.md`, oddíl „Hra ve vývoji" |
+| navrhuješ novou hru nebo pracuješ na nevydané (za heslem, nebo jen lokálně ve vlastní pracovní složce) | `_interni/<hra>/vize.md` + `postup.md` (mimo git) a `docs/nova-hra.md`, oddíl „Hra ve vývoji" |
 | pushuješ, řešíš doménu, DNS nebo výpadek webu | `docs/provoz.md` |
 | navazuješ na rozdělanou práci | `postup.md` (mimo git) |
 | potřebuješ účty, DNS hodnoty, Cloudflare | `CLAUDE.local.md` (mimo git) |
