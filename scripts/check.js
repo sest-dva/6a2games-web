@@ -25,17 +25,17 @@ async function lint() {
   const formatter = await eslint.loadFormatter('stylish');
   const output = await formatter.format(results);
   if (output) console.log(output);
-  return results.every(r => r.errorCount === 0 && r.fatalErrorCount === 0);
+  return results.every(r => r.errorCount === 0);
 }
 
 function runNode(script) {
-  return () => spawnSync(process.execPath, [script], { cwd: ROOT, stdio: 'inherit' }).status === 0;
+  return spawnSync(process.execPath, [script], { cwd: ROOT, stdio: 'inherit' }).status === 0;
 }
 
 const CHECKS = [
   { name: 'lint', run: lint },
-  { name: 'hrdinové', run: runNode('games/party-survivors/tools/check-heroes.js') },
-  { name: 'kouřový test', run: runNode('scripts/smoke.js') },
+  { name: 'hrdinové', run: () => runNode('games/party-survivors/tools/check-heroes.js') },
+  { name: 'kouřový test', run: () => runNode('scripts/smoke.js') },
 ];
 
 async function main() {
