@@ -1,0 +1,6 @@
+# Textové soubory mají v repu i v pracovní kopii konce řádků LF (shodně s .editorconfig),
+# ať Git na Windows nic nepřevádí na CRLF.
+* text=auto eol=lf
+
+# Skripty hooků musí mít LF, jinak se nespustí.
+.githooks/* text eol=lf

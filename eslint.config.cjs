@@ -1,8 +1,10 @@
 // ============================================================
-// ESLint — kontrola chyb v kódu webu (spouští scripts/check.js, viz docs/kod.md).
+// ESLint — kontrola chyb v kódu repa (viz docs/kod.md).
 // ------------------------------------------------------------
-// Hlídá chyby, ne formátování. Kontrolují se jen soubory v gitu; jejich
-// seznam předává scripts/check.js, proto tu nejsou žádné ignores.
+// Hlídá chyby, ne formátování. Tady nejsou žádné ignores, protože soubory
+// vybírají volající: scripts/check.js předává jen soubory v gitu,
+// scripts/hook-lint.js jeden právě upravený soubor (i nový, který v gitu ještě
+// není) a složky, které do gitu nepatří, si přeskakuje sám.
 // CommonJS, protože jde o vývojářský nástroj v Node — pravidlo „bez ES modulů"
 // platí pro web, ne pro nástroje.
 // ============================================================
