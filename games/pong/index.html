@@ -504,7 +504,7 @@
       </div>
     </div>
     <div class="settings-col">
-      <div class="settings-player-label">Hráč 2 / Solo – vpravo</div>
+      <div class="settings-player-label">Hráč 2 – vpravo / proti počítači</div>
       <div class="settings-row">
         <span class="settings-action-label">Nahoru</span>
         <button class="settings-key-btn" data-binding="p2Up"></button>
@@ -613,22 +613,18 @@
     'foto/lose/f9e631ce-d623-4d58-8425-f10c943ed4b7.jpg',
   ];
 
-  const ALL_PHOTO_PATHS = [...WIN_PHOTO_PATHS, ...LOSE_PHOTO_PATHS];
-
-  // Fotky + krabici nenačítáme hned při otevření stránky (na pomalé mobilní síti by zbytečně
-  // soupeřily o pásmo) — až při první hře. Do konce zápasu se v klidu stáhnou a koncová
-  // obrazovka je má z cache.
-  const mysteryBoxImg = new Image();
-  let assetsPreloaded = false;
-  function preloadAssets() {
-    if (assetsPreloaded) return;
-    assetsPreloaded = true;
-    mysteryBoxImg.src = 'foto/mystery_box.png';
-    ALL_PHOTO_PATHS.forEach(src => { const img = new Image(); img.src = src; });
-  }
-
   function pickRandom(arr) {
     return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  // Šetření mobilních dat: nic z toho se nestahuje při otevření stránky. Krabice a hlasy až při
+  // první hře; z fotek jen ta jedna pro výhru a jedna pro prohru, které se na konci zápasu ukážou.
+  // Do konce zápasu se v klidu stáhnou a koncová obrazovka je má z cache.
+  const mysteryBoxImg = new Image();
+  let endPhotos = null; // { win, lose } vybrané pro právě hraný zápas
+  function pickEndPhotos() {
+    endPhotos = { win: pickRandom(WIN_PHOTO_PATHS), lose: pickRandom(LOSE_PHOTO_PATHS) };
+    [endPhotos.win, endPhotos.lose].forEach(src => { const img = new Image(); img.src = src; });
   }
 
   function formatKey(key) {
@@ -640,30 +636,42 @@
     return eventKey.toLowerCase() === binding.toLowerCase();
   }
 
+  // Číslo 1–9 z horní řady nebo numerické klávesnice, jinak null. Podle kódu klávesy, protože
+  // česká klávesnice v horní řadě bez Shiftu píše +ěščřžýáí.
+  function menuDigit(e) {
+    const fromCode = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || '');
+    if (fromCode) return Number(fromCode[1]);
+    return /^[1-9]$/.test(e.key) ? Number(e.key) : null;
+  }
+
   // ─── Konečná obrazovka ────────────────────────────────────────────────────
+  const END_SCREEN_DELAY_MS = 400; // po posledním gólu ještě chvíli vidět hřiště
+  let endScreenTimer = null;
+
   function showEndScreen(p1Won) {
+    endScreenTimer = null;
     [endPhoto, endPhotoLeft, endPhotoRight].forEach(img => { img.style.visibility = ''; }); // reset po případné chybě
     if (gameMode === MODE.SOLO) {
       if (p1Won) {
         endTitle.innerHTML = 'VYHRÁL JSI – APPROVED BY 6&amp;2';
-        endPhoto.src = pickRandom(WIN_PHOTO_PATHS);
+        endPhoto.src = endPhotos.win;
       } else {
         endTitle.innerHTML = 'PROHRÁL JSI – SI K HOVNU';
-        endPhoto.src = pickRandom(LOSE_PHOTO_PATHS);
+        endPhoto.src = endPhotos.lose;
       }
       endSingle.style.display = 'flex';
       endMulti.style.display  = 'none';
     } else {
       if (p1Won) {
         endTitleLeft.innerHTML  = 'Hráč 1 – approved by 6&amp;2';
-        endPhotoLeft.src        = pickRandom(WIN_PHOTO_PATHS);
+        endPhotoLeft.src        = endPhotos.win;
         endTitleRight.innerHTML = 'Hráč 2 – si k hovnu';
-        endPhotoRight.src       = pickRandom(LOSE_PHOTO_PATHS);
+        endPhotoRight.src       = endPhotos.lose;
       } else {
         endTitleLeft.innerHTML  = 'Hráč 1 – si k hovnu';
-        endPhotoLeft.src        = pickRandom(LOSE_PHOTO_PATHS);
+        endPhotoLeft.src        = endPhotos.lose;
         endTitleRight.innerHTML = 'Hráč 2 – approved by 6&amp;2';
-        endPhotoRight.src       = pickRandom(WIN_PHOTO_PATHS);
+        endPhotoRight.src       = endPhotos.win;
       }
       endSingle.style.display = 'none';
       endMulti.style.display  = 'flex';
@@ -671,7 +679,10 @@
     endRestart.textContent = 'MEZERNÍK = NOVÁ HRA  ·  ESC = MENU';
     overlay.classList.add('visible');
   }
+  // Ruší i obrazovku, která se teprve chystá — jinak by po rychlém Esc vyskočila přes menu.
   function hideEndScreen() {
+    clearTimeout(endScreenTimer);
+    endScreenTimer = null;
     overlay.classList.remove('visible');
     endPhoto.src      = '';
     endPhotoLeft.src  = '';
@@ -857,12 +868,16 @@
     { f: 'human rights.mp3',                v: 0.28 }, // mean -14.8 dB (0 dBFS!)
     { f: 'KillBill.mp3',                    v: 1.00 }, // mean -25.9 dB
   ];
-  const boxSounds = BOX_SOUNDS.map(s => {
-    const a = new Audio('sounds/' + encodeURIComponent(s.f));
-    a.preload = 'auto';
-    a.volume = s.v;
-    return a;
-  });
+  let boxSounds = []; // načtou se až při první hře (šetření dat, viz pickEndPhotos)
+  function loadBoxSounds() {
+    if (boxSounds.length) return;
+    boxSounds = BOX_SOUNDS.map(s => {
+      const a = new Audio('sounds/' + encodeURIComponent(s.f));
+      a.preload = 'auto';
+      a.volume = s.v;
+      return a;
+    });
+  }
   let lastBoxSoundIdx = -1;
   function playRandomBoxSound() {
     if (boxSounds.length === 0) return;
@@ -910,32 +925,34 @@
       e.preventDefault();
     }
 
-    if (e.key === ' ' || e.code === 'Space') {
+    // Opakování drženého mezerníku se nepočítá: po odvetě by hned podalo míček.
+    if ((e.key === ' ' || e.code === 'Space') && e.repeat) e.preventDefault();
+    else if (e.key === ' ' || e.code === 'Space') {
       ensureAudio();
-      if (state === STATE.MENU) {
-        // mezerník na menu = nic
-      } else if (state === STATE.READY) {
+      if (state === STATE.READY) {
         startPoint();
-      } else if (state === STATE.GAMEOVER) {
+      } else if (state === STATE.GAMEOVER && overlay.classList.contains('visible')) {
+        // Odveta se stejným nastavením, jako dotykové tlačítko „Nová hra". Až když je obrazovka
+        // vidět: mezerník těsně po gólu by ji jinak přeskočil.
         hideEndScreen();
-        goToMenu();
+        startNewMatch();
       }
       e.preventDefault();
     }
 
     if (state === STATE.MENU) {
       ensureAudio();
+      const digit = menuDigit(e);
       if (menuPhase === 'mode') {
-        if (e.key === '1') chooseSolo();
-        if (e.key === '2') chooseMulti();
-        if (e.key === '3') showSettings();
+        if (digit === 1) chooseSolo();
+        if (digit === 2) chooseMulti();
+        if (digit === 3) showSettings();
       } else if (menuPhase === 'difficulty') {
-        if (e.key === '1') chooseDifficulty('easy');
-        if (e.key === '2') chooseDifficulty('medium');
-        if (e.key === '3') chooseDifficulty('hard');
+        if (digit === 1) chooseDifficulty('easy');
+        if (digit === 2) chooseDifficulty('medium');
+        if (digit === 3) chooseDifficulty('hard');
       } else if (menuPhase === 'score') {
-        const n = parseInt(e.key);
-        if (n >= 1 && n <= 9) chooseScore(n);
+        if (digit) chooseScore(digit);
       }
     }
   });
@@ -962,7 +979,9 @@
 
   function startNewMatch() {
     if (window.SiteStats) SiteStats.recordPlayStart(); // měření návštěvnosti (docs/mereni.md)
-    preloadAssets(); // načti fotky + krabici (jen poprvé) — ne hned při otevření stránky
+    if (!mysteryBoxImg.src) mysteryBoxImg.src = 'foto/mystery_box.png';
+    loadBoxSounds();
+    pickEndPhotos();
     player.score = 0;
     right.score  = 0;
     player.h          = PADDLE_H;
@@ -1272,7 +1291,8 @@
     if (player.score >= winScore || right.score >= winScore) {
       state = STATE.GAMEOVER;
       if (window.SiteStats) SiteStats.recordPlayEnd(true);
-      setTimeout(() => showEndScreen(player.score > right.score), 400);
+      const p1Won = player.score > right.score;
+      endScreenTimer = setTimeout(() => showEndScreen(p1Won), END_SCREEN_DELAY_MS);
     } else {
       state = STATE.READY;
     }
@@ -1474,12 +1494,15 @@
       if (gameMode === MODE.MULTI) updatePlayer2();
       else                         updateAI();
       updateBalls();
-      trySpawnBox(now);
-      removeExpiredBoxes(now);
-      checkBoxCollisions();
-      checkPaddleGrowExpiry(now);
-      textEffects.forEach(e => e.life--);
-      textEffects = textEffects.filter(e => e.life > 0);
+      // Padl-li v tomhle snímku gól, hřiště je už uklizené — nová krabice by přešla do dalšího bodu.
+      if (state === STATE.PLAYING) {
+        trySpawnBox(now);
+        removeExpiredBoxes(now);
+        checkBoxCollisions();
+        checkPaddleGrowExpiry(now);
+        textEffects.forEach(e => e.life--);
+        textEffects = textEffects.filter(e => e.life > 0);
+      }
     } else if (state === STATE.READY && !rotateActive) {
       updatePlayer1();
       if (gameMode === MODE.MULTI) updatePlayer2();

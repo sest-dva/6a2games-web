@@ -10,8 +10,9 @@ Klasický Pong proti počítači (3 obtížnosti) nebo ve dvou na jedné kláves
 - **Menu (klávesnice):** `1` proti počítači / `2` multiplayer / `3` nastavení → u počítače
   obtížnost `1`–`3` → počet výherních bodů `1`–`9`.
 - **Hra:** proti počítači hráč ovládá **levou** pálku šipkami; ve dvou hráč 1 (vlevo) `W`/`S`,
-  hráč 2 (vpravo) šipky. **Mezerník** = podání, **Esc** = menu. Klávesy jdou přemapovat
-  v Nastavení (jen do zavření stránky — neukládají se).
+  hráč 2 (vpravo) šipky. **Mezerník** = podání, na závěrečné obrazovce odveta se stejným
+  nastavením; **Esc** = menu. Čísla v menu fungují i z horní řady české klávesnice bez Shiftu.
+  Klávesy jdou přemapovat v Nastavení (jen do zavření stránky — neukládají se).
 - **Dotyk:** menu jako tlačítka, šipky po stranách displeje (proti počítači jen levé), podání
   klepnutím na hrací plochu, `≡` = herní menu, tlačítko celé obrazovky v Nastavení.
 
@@ -65,8 +66,9 @@ pong/
 - **Pojmenování pálek:** levá pálka je `player`, pravá `right`. Proti počítači hráč ovládá levou
   pálku klávesami **`p2Up`/`p2Down`** (šipky) a `updatePlayer1()` je ve skutečnosti obsluha
   kláves p2 — ve dvou ovládá p2 pravou pálku a `updatePlayer2()` levou přes `p1` klávesy.
-- Fotky a krabice se načítají až při první hře (`preloadAssets`), ne při otevření stránky
-  (šetří mobilní data). Chybějící fotka se skryje místo „rozbitého" obrázku.
+- Šetření mobilních dat: krabice a hlasové klipy se načítají až při první hře (`loadBoxSounds`),
+  z fotek každý zápas jen dvě, které se na konci můžou ukázat (`pickEndPhotos`). Chybějící fotka
+  se skryje místo „rozbitého" obrázku.
 - AudioContext se po přerušení (iOS na pozadí, hovor, bfcache) probouzí v `ensureAudio()`.
 - Při ztrátě fokusu nebo skrytí záložky se nulují stisknuté klávesy (pojistka proti „zaseknuté"
   pálce).

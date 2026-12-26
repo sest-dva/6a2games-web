@@ -1,7 +1,8 @@
-// Pong: odraz od počítače, konec zápasu, návrat do menu a pauza na výšku.
+// Pong: odraz od počítače, konec zápasu a odveta, návrat do menu, česká klávesnice, šetření dat
+// a pauza na výšku.
 // Čas stojí a posouvá ho jen test, náhoda je pevná — zápas proběhne za chvilku a vždy stejně.
 'use strict';
-/* global window, CanvasRenderingContext2D -- funkce předané do stránky běží v prohlížeči */
+/* global window, document, CanvasRenderingContext2D, KeyboardEvent -- funkce předané do stránky běží v prohlížeči */
 const assert = require('node:assert/strict');
 const { describe } = require('node:test');
 const { browserTest } = require('./browser-test');
@@ -17,7 +18,14 @@ const END_SCREEN_MS = 1000;         // hra ukazuje závěrečnou obrazovku se zp
 const PAGE_OPENED_AT = new Date('2027-01-01T12:00:00Z');
 const TIME_STOPPED_AT = new Date('2027-01-01T13:00:00Z');
 
+const PONG_PATH = 'games/pong/index.html';
 const START_PROMPT = 'STISKNI MEZERNÍK PRO START';
+const MENU_TITLE = 'VYBER REŽIM HRY';
+// Česká klávesnice: horní řada bez Shiftu píše tyhle znaky, číslo pozná hra jen z kódu klávesy.
+const CZECH_TOP_ROW = '+ěščřžýáí';
+const END_PHOTO = /\/games\/pong\/foto\/(win|lose)\//;
+const BOX_IMAGE = /\/games\/pong\/foto\/mystery_box\.png$/;
+const VOICE_CLIP = /\/games\/pong\/sounds\//;
 
 async function controlTimeAndChance(page) {
   await page.clock.install({ time: PAGE_OPENED_AT });
@@ -37,16 +45,41 @@ async function controlTimeAndChance(page) {
   });
 }
 
+/** Scénář dostane i seznam adres všech souborů, o které stránka od začátku požádala. */
 function pongTest(name, device, scenario) {
-  browserTest(name, { device, path: 'games/pong/index.html', beforeLoad: controlTimeAndChance }, async page => {
+  const requestedUrls = [];
+  async function beforeLoad(page) {
+    await controlTimeAndChance(page);
+    page.on('request', request => requestedUrls.push(request.url()));
+  }
+  browserTest(name, { device, path: PONG_PATH, beforeLoad }, async page => {
     await page.clock.pauseAt(TIME_STOPPED_AT);
-    await scenario(page);
+    await scenario(page, requestedUrls);
   });
 }
 
 async function press(page, ...keys) {
   for (const key of keys) await page.keyboard.press(key);
   await page.clock.runFor(REDRAW_MS);
+}
+
+// Playwright píše jako anglická klávesnice; českou napodobí událost s jiným znakem.
+async function pressCzechDigit(page, digit) {
+  await page.evaluate(({ key, code }) => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true }));
+  }, { key: CZECH_TOP_ROW[digit - 1], code: 'Digit' + digit });
+  await page.clock.runFor(REDRAW_MS);
+}
+
+// Žádosti o soubory dorazí do testu se zpožděním; čeká se skutečný čas, herní stojí.
+async function waitForRequests(requestedUrls, isDone) {
+  const POLL_MS = 20;
+  const TIMEOUT_MS = 5000;
+  const deadline = Date.now() + TIMEOUT_MS;
+  while (!isDone(requestedUrls)) {
+    if (Date.now() > deadline) throw new Error('Stránka o očekávané soubory nepožádala:\n' + requestedUrls.join('\n'));
+    await new Promise(resolve => setTimeout(resolve, POLL_MS));
+  }
 }
 
 const readTexts = page => page.evaluate(() => window.drawnTexts);
@@ -59,8 +92,8 @@ const startSoloMatch = (page, winScore) => press(page, '1', '3', String(winScore
 // Volby v menu: 2 = dva hráči; pak počet bodů.
 const startTwoPlayerMatch = (page, winScore) => press(page, '2', String(winScore));
 
-// Pravý hráč drží pálku nahoře, body tak získává levý.
-async function moveRightPaddleAway(page) {
+// Pravý hráč drží pálku nahoře až do konce testu, body tak získává levý.
+async function holdRightPaddleAtTop(page) {
   await page.keyboard.down('ArrowUp');
   await page.clock.runFor(PADDLE_ESCAPE_MS);
 }
@@ -68,6 +101,15 @@ async function moveRightPaddleAway(page) {
 async function playPoint(page) {
   await press(page, ' ');
   await page.clock.runFor(POINT_MS);
+}
+
+// Posouvá čas po snímcích, dokud nepadne gól; vrátí se hned po něm.
+async function runUntilGoal(page) {
+  for (let elapsed = 0; elapsed < POINT_MS; elapsed += REDRAW_MS) {
+    await page.clock.runFor(REDRAW_MS);
+    if (await readScore(page) !== '0:0') return;
+  }
+  throw new Error('Gól nepadl.');
 }
 
 describe('Pong', { concurrency: 2 }, () => {
@@ -85,7 +127,7 @@ describe('Pong', { concurrency: 2 }, () => {
   pongTest('zápas dvou hráčů končí až dosažením zvoleného počtu bodů', PC, async page => {
     const endScreen = page.locator('#end-overlay');
     await startTwoPlayerMatch(page, 2);
-    await moveRightPaddleAway(page);
+    await holdRightPaddleAtTop(page);
 
     await playPoint(page);
     assert.equal(await readScore(page), '1:0');
@@ -101,25 +143,79 @@ describe('Pong', { concurrency: 2 }, () => {
 
   pongTest('Esc ze zápasu vede do menu a další zápas začíná od nuly', PC, async page => {
     await startTwoPlayerMatch(page, 3);
-    await moveRightPaddleAway(page);
+    await holdRightPaddleAtTop(page);
     await playPoint(page);
     assert.equal(await readScore(page), '1:0');
 
     await press(page, 'Escape');
-    assert.ok((await readTexts(page)).includes('VYBER REŽIM HRY'));
+    assert.ok((await readTexts(page)).includes(MENU_TITLE));
     await startTwoPlayerMatch(page, 3);
 
     assert.equal(await readScore(page), '0:0');
+  });
+
+  pongTest('Esc hned po vítězném gólu vede do menu a závěrečná obrazovka se už neukáže', PC, async page => {
+    await startTwoPlayerMatch(page, 1);
+    await holdRightPaddleAtTop(page);
+    await press(page, ' ');
+    await runUntilGoal(page);
+
+    await press(page, 'Escape');
+    await page.clock.runFor(END_SCREEN_MS);
+
+    assert.equal(await page.locator('#end-overlay').isVisible(), false);
+    assert.ok((await readTexts(page)).includes(MENU_TITLE));
+  });
+
+  pongTest('mezerník na závěrečné obrazovce spustí odvetu se stejným počtem bodů', PC, async page => {
+    const endScreen = page.locator('#end-overlay');
+    await startTwoPlayerMatch(page, 1);
+    await holdRightPaddleAtTop(page);
+    await playPoint(page);
+    await page.clock.runFor(END_SCREEN_MS);
+    assert.equal(await endScreen.isVisible(), true);
+
+    // Držený mezerník: druhá událost je opakování a míček podat nesmí.
+    await page.keyboard.down(' ');
+    await page.keyboard.down(' ');
+    await page.clock.runFor(REDRAW_MS);
+    await page.keyboard.up(' ');
+    assert.equal(await endScreen.isVisible(), false);
+    assert.ok((await readTexts(page)).includes(START_PROMPT));
+    assert.equal(await readScore(page), '0:0');
+    await playPoint(page);
+    await page.clock.runFor(END_SCREEN_MS);
+
+    assert.equal(await endScreen.isVisible(), true, 'odveta skončila po jednom bodu jako první zápas');
+  });
+
+  pongTest('menu jde ovládat čísly v horní řadě české klávesnice', PC, async page => {
+    await pressCzechDigit(page, 2); // dva hráči
+    await pressCzechDigit(page, 1); // na jeden bod
+
+    assert.ok((await readTexts(page)).includes(START_PROMPT));
+  });
+
+  pongTest('stránka hlasy nestahuje dřív než zápas a zápas stáhne jen dvě fotky na konec', PC, async (page, requestedUrls) => {
+    const endPhotos = urls => urls.filter(url => END_PHOTO.test(url));
+    await page.waitForLoadState('networkidle'); // vše, o co stránka při otevření požádala, už dorazilo
+    assert.deepEqual(requestedUrls.filter(url => VOICE_CLIP.test(url) || END_PHOTO.test(url)), []);
+
+    await startSoloMatch(page, 1);
+    await waitForRequests(requestedUrls, urls => urls.some(url => BOX_IMAGE.test(url)) && endPhotos(urls).length >= 2);
+
+    // jedna pro výhru, jedna pro prohru — víc se jich na konci neukáže
+    assert.equal(endPhotos(requestedUrls).length, 2);
   });
 
   pongTest('na mobilu zápas spustí ťukání, na výšku se pozastaví a na šířku pokračuje', MOBILE_LANDSCAPE, async page => {
     const { width, height } = MOBILE_LANDSCAPE.viewport;
     const rotatePrompt = page.locator('#rotate');
     for (const option of ['Multiplayer', '1']) {
-      await page.clock.runFor(REDRAW_MS);
+      await page.clock.runFor(REDRAW_MS); // dotykové menu se přestaví až v herní smyčce
       await page.locator('#tm-options').getByRole('button', { name: option, exact: true }).tap();
     }
-    await moveRightPaddleAway(page);
+    await holdRightPaddleAtTop(page);
     await page.locator('#play-area').tap();
 
     await page.setViewportSize({ width: height, height: width });
