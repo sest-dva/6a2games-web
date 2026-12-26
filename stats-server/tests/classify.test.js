@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyRecord, toCzechDay } from '../src/classify.js';
+import { classifyRecord, COUNT_COLUMNS, toCzechDay } from '../src/classify.js';
 
 const PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -8,7 +8,7 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KH
 
 /** Zařadí běžný příchod člověka z PC, upravený jen o to, co test zkoumá. */
 function classify(recordChanges = {}, requestChanges = {}) {
-  const record = { page: 'hub', navigation: 'navigate', referrerHost: '', interacted: true, automated: false, ...recordChanges };
+  const record = { type: 'open', page: 'hub', navigation: 'navigate', referrerHost: '', interacted: true, automated: false, ...recordChanges };
   return classifyRecord(record, { userAgent: PC, country: 'CZ', ...requestChanges });
 }
 
@@ -25,9 +25,33 @@ const VISIT_CASES = [
 ];
 for (const { situation, record, isVisit } of VISIT_CASES) {
   test(`${situation} ${isVisit ? 'je' : 'není'} návštěva`, () => {
-    assert.equal(classify(record).isVisit, isVisit);
+    assert.deepEqual(classify(record).counts, isVisit ? ['opens', 'visits'] : ['opens']);
   });
 }
+
+// ---------- Druhy záznamů ----------
+const COUNT_CASES = [
+  { what: 'začátek hraní', record: { type: 'play' }, column: 'plays' },
+  { what: 'dohraná hra', record: { type: 'finish' }, column: 'finishes' },
+  { what: 'chyba na stránce', record: { type: 'error' }, column: 'errors' },
+  { what: 'nulová délka', record: { type: 'duration', seconds: 0 }, column: 'plays_under_1_min' },
+  { what: 'délka těsně pod minutu', record: { type: 'duration', seconds: 59 }, column: 'plays_under_1_min' },
+  { what: 'délka minuta', record: { type: 'duration', seconds: 60 }, column: 'plays_1_to_5_min' },
+  { what: 'délka 5 minut', record: { type: 'duration', seconds: 300 }, column: 'plays_5_to_15_min' },
+  { what: 'délka těsně pod 15 minut', record: { type: 'duration', seconds: 899 }, column: 'plays_5_to_15_min' },
+  { what: 'délka 15 minut', record: { type: 'duration', seconds: 900 }, column: 'plays_over_15_min' },
+];
+for (const { what, record, column } of COUNT_CASES) {
+  test(`${what} zvýší jen sloupec ${column}`, () => {
+    assert.deepEqual(classify(record).counts, [column]);
+    assert.ok(COUNT_COLUMNS.includes(column));
+  });
+}
+
+test('neznámý druh a nesmyslná délka se nepočítají', () => {
+  for (const type of [undefined, 'smazat', 'opens', ['open']]) assert.equal(classify({ type }), null);
+  for (const seconds of [undefined, '60', -1, null, Infinity]) assert.equal(classify({ type: 'duration', seconds }), null);
+});
 
 // ---------- Skupiny ----------
 const GROUP_CASES = [
@@ -54,6 +78,10 @@ const INSTAGRAM_APP = IPHONE + ' Instagram 350.0.0.0';
 const SOURCE_CASES = [
   { origin: 'bez odkazující stránky', record: {}, source: 'direct' },
   { origin: 'odkaz se značkou pro instagram', record: { tag: 'ig' }, source: 'instagram' },
+  { origin: 'story na Instagramu', record: { tag: 'ig-story' }, userAgent: INSTAGRAM_APP, source: 'instagram-story' },
+  { origin: 'profil na Instagramu', record: { tag: 'ig-profil' }, source: 'instagram-profile' },
+  { origin: 'QR kód na plakátu', record: { tag: 'plakat' }, source: 'poster' },
+  { origin: 'QR kód na samolepce', record: { tag: 'samolepka' }, source: 'sticker' },
   { origin: 'značka má přednost před odkazující stránkou', record: { tag: 'ig', referrerHost: 'www.google.com' }, source: 'instagram' },
   { origin: 'neznámá značka se nebere', record: { tag: 'constructor', referrerHost: 'www.google.com' }, source: 'search' },
   { origin: 'prohlížeč uvnitř Instagramu', userAgent: INSTAGRAM_APP, source: 'instagram' },
@@ -107,7 +135,7 @@ test('podvržené hodnoty neprojdou do výsledku', () => {
   const result = classify({ referrerHost: { a: 1 }, tag: 'x'.repeat(5000), navigation: null });
 
   assert.deepEqual(result, {
-    page: 'hub', visitorGroup: 'active', source: 'direct', country: 'CZ', device: 'desktop', isVisit: false,
+    page: 'hub', visitorGroup: 'active', source: 'direct', country: 'CZ', device: 'desktop', counts: ['opens'],
   });
 });
 

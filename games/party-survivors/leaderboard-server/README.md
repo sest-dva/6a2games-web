@@ -45,6 +45,8 @@ Adresu `*.workers.dev` z kroku 5 vlož do `js/leaderboard.js` (konstanta `PS.LB.
 - Anti-cheat: HMAC podpis tokenu, kontrola reálně uplynulého času, jednorázové
   tokeny, rate limiting podle hashe IP, bílá listina hrdinů, strop času.
   Hra v prohlížeči nejde zabezpečit 100 % — tohle ztěžuje běžné podvody.
+- Hash IP server po dni sám smaže (`scheduled` ve `src/worker.js`, spouští se každou hodinu podle
+  `[triggers]` ve `wrangler.toml`). Slibuje to `soukromi.html`, lhůtu neprodlužovat.
 - Mapa `HERO_NAMES` ve `src/worker.js` musí odpovídat `js/data.js` (`PS.HEROES`) — při přidání
   nebo přejmenování hrdiny upravit obojí, ověřit `node tools/check-heroes.js` (ze složky hry)
   a backend znovu nasadit.

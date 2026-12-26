@@ -238,6 +238,7 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
     this.paused = false;
     this.pauseUi.setVisible(false);
     this.scene.resume('Game'); // vrátit hru do běhu, ať je stav stejný jako při smrti
+    if (window.SiteStats) SiteStats.recordPlayEnd(false); // vzdaná hra se neměří jako dohraná
     g.gameOver();              // … a vyvolat konec hry úplně stejně jako smrt
   }
 

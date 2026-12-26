@@ -1,7 +1,10 @@
+// ============================================================
 // Měření návštěvnosti: celá cesta od kliknutí na stránce po číslo v databázi.
+// ------------------------------------------------------------
 // Stránka běží pod ostrou adresou webu a posílá na ostrou adresu serveru, jen je obojí
 // podstrčené: web z místních souborů, server přímo z jeho kódu s databází v paměti.
 // Výjimkou je test odchodu, který běží na místní adrese (viz startLocalServer).
+// ============================================================
 'use strict';
 /* global window, document, history, CanvasRenderingContext2D, PS -- funkce předané do stránky běží v prohlížeči */
 const assert = require('node:assert/strict');
@@ -63,8 +66,11 @@ function statsTest(name, { device, path }, scenario) {
 
 // Záznam dorazí až po odeslání na pozadí, proto se na očekávaný počet čeká.
 async function waitForCounts(db, expected) {
-  const readCounts = () => db.readRows().map(row =>
-    `${row.page} ${row.visitor_group} ${row.source} ${row.device} ${row.opens}/${row.visits}/${row.plays}`);
+  const { COUNT_COLUMNS } = await import('../../stats-server/src/classify.js');
+  const readCounts = () => db.readRows().map(row => {
+    const counts = COUNT_COLUMNS.filter(column => row[column]).map(column => `${column} ${row[column]}`);
+    return `${row.page} ${row.visitor_group} ${row.source} ${row.device}: ${counts.join(', ')}`;
+  });
   const deadline = Date.now() + 5000;
   while (JSON.stringify(readCounts()) !== JSON.stringify(expected) && Date.now() < deadline) await sleep(50);
   await sleep(EXTRA_TIME_MS);
@@ -101,20 +107,20 @@ function watchPongScreen() {
   window.isMatchReady = () => lastScreenText === 'STISKNI MEZERNÍK PRO START';
 }
 
-// Očekávaná čísla: stránka, skupina, zdroj, zařízení, otevření/návštěvy/hraní.
+// Očekávaná čísla: stránka, skupina, zdroj, zařízení a všechny nenulové sloupce řádku.
 describe('měření návštěvnosti', { concurrency: 3 }, () => {
   statsTest('příchod z Instagramu a proklik do Pongu: jedna návštěva, dvě otevření, jedno hraní',
     { device: VISITOR_INSTAGRAM, path: 'index.html' }, async (page, db) => {
       const game = await page.locator('.menu-item').first().boundingBox();
       await page.touchscreen.tap(BLANK_SPOT.x, BLANK_SPOT.y);
-      await waitForCounts(db, ['hub active instagram mobile 1/1/0']);
+      await waitForCounts(db, ['hub active instagram mobile: opens 1, visits 1']);
 
       await page.touchscreen.tap(game.x + game.width / 2, game.y + game.height / 2);
       await page.waitForURL(PONG_URL);
       await page.locator('#tm-options').getByRole('button', { name: 'Multiplayer', exact: true }).tap();
       await page.locator('#tm-options').getByRole('button', { name: '1', exact: true }).tap();
 
-      await waitForCounts(db, ['hub active instagram mobile 1/1/0', 'pong active instagram mobile 1/0/1']);
+      await waitForCounts(db, ['hub active instagram mobile: opens 1, visits 1', 'pong active instagram mobile: opens 1, plays 1']);
     });
 
   statsTest('další zápas Pongu na stejné stránce se jako hraní znovu nepočítá',
@@ -129,50 +135,64 @@ describe('měření návštěvnosti', { concurrency: 3 }, () => {
       await page.waitForFunction(() => window.isMenuShown());
       await startMatch();
 
-      await waitForCounts(db, ['pong active direct desktop 1/1/1']);
+      await waitForCounts(db, ['pong active direct desktop: opens 1, visits 1, plays 1']);
     });
 
-  statsTest('spuštěná hra Party Survivors se započte jako hraní',
+  statsTest('dohraný zápas Pongu se započte jako dohrání',
+    { device: VISITOR_PC, path: 'games/pong/index.html' }, async (page, db) => {
+      for (const key of ['2', '1']) await page.keyboard.press(key); // dva hráči, hra do 1 bodu
+      for (const key of ['w', 'ArrowUp']) await page.keyboard.down(key); // obě pálky pryč od míčku
+      await page.keyboard.press(' ');
+      await page.locator('#end-overlay.visible').waitFor();
+
+      await waitForCounts(db, ['pong active direct desktop: opens 1, visits 1, plays 1, finishes 1']);
+    });
+
+  const startPartySurvivors = async page => {
+    await page.waitForFunction(() => window.__psGame && window.__psGame.isBooted && window.__psGame.scene.isActive('Menu'));
+    await page.evaluate(() => {
+      window.__psGame.scene.stop('Menu');
+      window.__psGame.scene.start('Game', { heroId: PS.HEROES[0].id });
+    });
+  };
+
+  statsTest('spuštěná hra Party Survivors se započte jako hraní, smrt jako dohrání',
     { device: VISITOR_PC, path: 'games/party-survivors/partysurvivors.html' }, async (page, db) => {
-      await page.waitForFunction(() => window.__psGame && window.__psGame.isBooted && window.__psGame.scene.isActive('Menu'));
-      assert.deepEqual(db.readRows(), []);
+      await startPartySurvivors(page);
 
-      await page.evaluate(() => {
-        window.__psGame.scene.stop('Menu');
-        window.__psGame.scene.start('Game', { heroId: PS.HEROES[0].id });
-      });
+      await waitForCounts(db, ['party-survivors active direct desktop: opens 1, visits 1, plays 1']);
 
-      await waitForCounts(db, ['party-survivors active direct desktop 1/1/1']);
+      await page.evaluate(() => { window.__psGame.scene.getScene('Game').gameOver(); });
+
+      await waitForCounts(db, ['party-survivors active direct desktop: opens 1, visits 1, plays 1, finishes 1']);
     });
 
-  browserTest('odchod bez jediného kliknutí skončí v neověřených',
-    { device: VISITOR_PC, path: 'index.html?mereni=test', beforeLoad: hideAutomation }, async page => {
-      const db = await createDatabase();
-      const server = await startLocalServer(db, new URL(page.url()).origin);
-      try {
-        await page.close({ runBeforeUnload: true }); // jako křížkem na záložce
+  statsTest('vzdaná hra Party Survivors se jako dohraná nezapočte',
+    { device: VISITOR_PC, path: 'games/party-survivors/partysurvivors.html' }, async (page, db) => {
+      await startPartySurvivors(page);
+      await page.waitForFunction(() => window.__psGame.scene.isActive('HUD'));
 
-        await waitForCounts(db, ['hub unverified direct desktop 1/1/0']);
-      } finally {
-        server.close();
-      }
+      await page.evaluate(() => { window.__psGame.scene.getScene('HUD').concede(); });
+      await page.waitForFunction(() => window.__psGame.scene.isActive('GameOver'));
+
+      await waitForCounts(db, ['party-survivors active direct desktop: opens 1, visits 1, plays 1']);
     });
 
   statsTest('po vypnutí na stránce o soukromí se nepočítá nic, po zapnutí zase ano',
     { device: VISITOR_PC, path: 'soukromi.html' }, async (page, db) => {
       await page.locator('#opt-out').click();
       await page.locator('#opt-in').waitFor({ state: 'visible' });
-      const beforeOptOut = 'soukromi active direct desktop 1/1/0';
+      const rowBeforeOptOut = 'soukromi active direct desktop: opens 1, visits 1';
       await page.goto(WEB + 'index.html');
       await page.mouse.click(BLANK_SPOT.x, BLANK_SPOT.y);
-      await waitForCounts(db, [beforeOptOut]);
+      await waitForCounts(db, [rowBeforeOptOut]);
 
       await page.goto(WEB + 'soukromi.html');
       await page.locator('#opt-in').click();
       await page.locator('#opt-out').waitFor({ state: 'visible' });
       await page.mouse.click(BLANK_SPOT.x, BLANK_SPOT.y);
 
-      await waitForCounts(db, [beforeOptOut, 'soukromi active internal desktop 1/0/0']);
+      await waitForCounts(db, [rowBeforeOptOut, 'soukromi active internal desktop: opens 1']);
     });
 
   statsTest('návrat tlačítkem Zpět vypnutí měření nezruší a stránka ukáže správný stav',
@@ -190,4 +210,35 @@ describe('měření návštěvnosti', { concurrency: 3 }, () => {
       await page.reload(); // kdyby v adrese zůstala stará volba, teď by se použila znovu
       assert.equal(await page.evaluate(showsOptedOut), true);
     });
+});
+
+// Po jednom, protože oba testy potřebují stejný port.
+describe('měření při zavření stránky', () => {
+  // Záznamy z otevřené stránky by zablokovala kontrola cizích spojení (viz site.js).
+  const beforeLoad = async page => {
+    await hideAutomation(page);
+    await page.route(`http://localhost:${LOCAL_SERVER_PORT}/**`, route => route.continue());
+  };
+
+  function leaveTest(name, path, scenario, expected) {
+    browserTest(name, { device: VISITOR_PC, path: path + '?mereni=test', beforeLoad }, async page => {
+      const db = await createDatabase();
+      const server = await startLocalServer(db, new URL(page.url()).origin);
+      try {
+        await scenario(page);
+        await page.close({ runBeforeUnload: true }); // jako křížkem na záložce
+
+        await waitForCounts(db, expected);
+      } finally {
+        server.close();
+      }
+    });
+  }
+
+  leaveTest('odchod bez jediného kliknutí skončí v neověřených', 'index.html', async () => {},
+    ['hub unverified direct desktop: opens 1, visits 1']);
+
+  leaveTest('zavření rozehrané hry pošle, jak dlouho se hrálo', 'games/pong/index.html', async page => {
+    for (const key of ['2', '1']) await page.keyboard.press(key);
+  }, ['pong active direct desktop: opens 1, visits 1, plays 1, plays_under_1_min 1']);
 });

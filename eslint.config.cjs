@@ -34,7 +34,7 @@ module.exports = [
 
   // Web: klasické skripty v prohlížeči (žádné moduly)
   {
-    files: ['**/*.html', 'menu-ambient.js', 'stats.js', 'games/*/js/**/*.js', 'stats-server/tools/page/*.js'],
+    files: ['**/*.html', 'menu-ambient.js', 'stats.js', 'games/*/js/**/*.js'],
     plugins: { html },
     languageOptions: {
       sourceType: 'script',
@@ -65,12 +65,21 @@ module.exports = [
     },
   },
 
-  // Nástroje a testy počítadla návštěvnosti: Node, ES moduly jako jejich server
+  // Nástroje a testy serverů: Node, ES moduly jako servery samy
   {
-    files: ['stats-server/tools/*.js', 'stats-server/tests/**/*.js'],
+    files: ['stats-server/tools/*.js', 'stats-server/tests/**/*.js', 'games/*/leaderboard-server/tests/**/*.js'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.node },
+    },
+  },
+
+  // Skript stránky přehledu: běží v prohlížeči, píše se jako modul (spojuje ho report-page.js)
+  {
+    files: ['stats-server/tools/page/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: { ...globals.browser },
     },
   },
 

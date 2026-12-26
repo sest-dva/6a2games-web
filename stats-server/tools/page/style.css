@@ -20,6 +20,7 @@ body {
 }
 h1 { margin: 0; font-size: 28px; }
 h2 { margin: 0; font-size: 17px; }
+h3 { margin: 14px 0 -8px; font-size: 15px; font-weight: 600; }
 a { color: inherit; }
 ul { margin: 0; padding: 0; list-style: none; }
 .note { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
@@ -27,16 +28,22 @@ ul { margin: 0; padding: 0; list-style: none; }
 .notice { margin: 16px 0 0; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--series-1); background: var(--surface); }
 .notice.warning { border-left-color: var(--warning); }
 
-.ranges { display: flex; gap: 6px; margin: 20px 0 16px; }
-.ranges button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--ink); background: var(--surface); cursor: pointer; }
-.ranges button[aria-pressed="true"] { font-weight: 600; border-color: var(--ink); }
+.ranges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 20px 0 16px; }
+.ranges button, .ranges select, .ranges input { height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--ink); background: var(--surface); }
+.ranges button { width: 38px; padding: 0; font-size: 20px; line-height: 1; }
+.ranges button, .ranges select { cursor: pointer; }
+.ranges button:disabled { opacity: 0.35; cursor: default; }
+.ranges input:invalid { border-color: var(--warning); }
+.ranges label { margin-left: 6px; color: var(--ink-2); }
+.ranges label input { margin-left: 4px; }
+.ranges .note { margin: 0 0 0 6px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
 .tile, .card { padding: 16px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .tile { display: flex; flex-direction: column; }
 .tile strong { font-size: 34px; font-weight: 600; line-height: 1.25; }
 .card { margin-top: 16px; }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 0 16px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 0 16px; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 12px 0 8px; font-size: 13px; color: var(--ink-2); }
 .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }

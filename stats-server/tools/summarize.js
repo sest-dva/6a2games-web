@@ -1,29 +1,27 @@
 // Součty pro přehled návštěvnosti — čistá logika nad řádky databáze (viz schema.sql).
 // Co čísla znamenají, vysvětluje docs/mereni.md.
+// Běží i v prohlížeči (vkládá ho report-page.js), proto nesmí používat nic z Node.
+import { getChartPeriods } from './ranges.js';
 
 /**
  * @typedef {{ day: string, page: string, visitor_group: string, source: string, country: string,
- *   device: string, opens: number, visits: number, plays: number, last_at: number }} CountRow
+ *   device: string, last_at: number, opens: number, visits: number, plays: number, finishes: number, errors: number,
+ *   plays_under_1_min: number, plays_1_to_5_min: number, plays_5_to_15_min: number, plays_over_15_min: number }} CountRow
+ * @typedef {{ key: string, opens: number, plays: number, finishes: number, durations: number[] }} GameCounts
+ *   durations: počty hraní podle délky v pořadí DURATION_COLUMNS
  * @typedef {'people' | 'unverified' | 'bots'} Audience
- * @typedef {{ start: string } & Record<Audience, number>} Period den nebo měsíc v grafu
+ * @typedef {import('./ranges.js').DayRange} DayRange
  * @typedef {{ key: string, count: number }} RankedCount
  */
 
-// Delší období by po dnech mělo sloupce tenčí než čáru.
-const MAX_DAILY_PERIODS = 92;
 const PAGES_WITHOUT_PLAY = new Set(['hub', 'soukromi']);
+// Od nejkratší, stejně jako DURATION_RANGES v src/classify.js a DURATION_NAMES v range-view.js.
+export const DURATION_COLUMNS = /** @type {const} */ (['plays_under_1_min', 'plays_1_to_5_min', 'plays_5_to_15_min', 'plays_over_15_min']);
 
 /** @param {CountRow} row @returns {Audience} */
 function getAudience(row) {
   if (row.visitor_group === 'active') return 'people';
   return row.visitor_group === 'unverified' ? 'unverified' : 'bots';
-}
-
-/** Posune den o daný počet dní; počítá v UTC, aby nevadil přechod na letní čas. @param {string} day @param {number} count */
-function addDays(day, count) {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
 }
 
 /** @param {CountRow[]} rows @param {(row: CountRow) => string} getKey @param {'opens' | 'visits'} column */
@@ -36,59 +34,72 @@ function rankBy(rows, getKey, column) {
     .sort((a, b) => b.count - a.count);
 }
 
-/** @param {CountRow[]} rows @param {string} firstDay @param {string} today */
-function countVisitsOverTime(rows, firstDay, today) {
-  const isMonthly = addDays(firstDay, MAX_DAILY_PERIODS) <= today;
-  /** @param {string} day */
-  const toPeriodStart = day => isMonthly ? `${day.slice(0, 7)}-01` : day;
-
-  /** @type {Map<string, Period>} */
-  const periods = new Map();
-  for (let day = firstDay; day <= today; day = addDays(day, 1)) {
-    const start = toPeriodStart(day);
-    if (!periods.has(start)) periods.set(start, { start, people: 0, unverified: 0, bots: 0 });
-  }
+/** @param {CountRow[]} rows @param {DayRange} range */
+function countVisitsOverTime(rows, range) {
+  const { unit, periods } = getChartPeriods(range);
+  const counts = periods.map(period => ({ ...period, people: 0, unverified: 0, bots: 0 }));
   for (const row of rows) {
-    const period = periods.get(toPeriodStart(row.day));
+    const period = counts.find(({ to }) => row.day <= to);
     if (period) period[getAudience(row)] += row.visits;
   }
-  return { periodUnit: isMonthly ? 'month' : 'day', periods: [...periods.values()] };
+  return { periodUnit: unit, periods: counts };
 }
 
 // Hra může mít hraní bez otevření: otevřela se před půlnocí a hrálo se po ní.
 /** @param {CountRow[]} peopleRows */
 function countGames(peopleRows) {
-  /** @type {Map<string, { key: string, opens: number, plays: number }>} */
+  /** @type {Map<string, GameCounts>} */
   const games = new Map();
-  for (const { page, opens, plays } of peopleRows) {
-    if (PAGES_WITHOUT_PLAY.has(page)) continue;
-    const game = games.get(page) || { key: page, opens: 0, plays: 0 };
-    games.set(page, { key: page, opens: game.opens + opens, plays: game.plays + plays });
+  for (const row of peopleRows) {
+    if (PAGES_WITHOUT_PLAY.has(row.page)) continue;
+    const game = games.get(row.page) || { key: row.page, opens: 0, plays: 0, finishes: 0, durations: DURATION_COLUMNS.map(() => 0) };
+    game.opens += row.opens;
+    game.plays += row.plays;
+    game.finishes += row.finishes;
+    DURATION_COLUMNS.forEach((column, i) => { game.durations[i] += row[column]; });
+    games.set(row.page, game);
   }
   return [...games.values()].sort((a, b) => b.opens - a.opens);
 }
 
-/**
- * Sečte období končící dneškem. Stránky, hry, zdroje, země a zařízení počítají jen
- * pravděpodobné lidi; rozdělení na lidi, neověřené a roboty mají návštěvy.
- * @param {CountRow[]} allRows
- * @param {{ today: string, days?: number }} range bez days celá doba měření
- */
-export function summarize(allRows, { today, days }) {
-  const firstMeasuredDay = allRows.reduce((first, row) => row.day < first ? row.day : first, today);
-  const rangeStart = days ? addDays(today, 1 - days) : firstMeasuredDay;
-  const firstDay = rangeStart > firstMeasuredDay ? rangeStart : firstMeasuredDay;
+// Neověření sem patří: na rozbité stránce často není na co kliknout. Roboti ne, chyby dělají sami.
+/** @param {CountRow[]} rows */
+function countErrors(rows) {
+  /** @type {Map<string, { page: string, device: string, errors: number, opens: number }>} */
+  const places = new Map();
+  for (const row of rows) {
+    if (getAudience(row) === 'bots') continue;
+    const key = `${row.page} ${row.device}`;
+    const place = places.get(key) || { page: row.page, device: row.device, errors: 0, opens: 0 };
+    place.errors += row.errors;
+    place.opens += row.opens;
+    places.set(key, place);
+  }
+  return [...places.values()].filter(({ errors }) => errors > 0).sort((a, b) => b.errors - a.errors);
+}
 
-  const rows = allRows.filter(row => row.day >= firstDay && row.day <= today);
+/** První den měření; bez jediného záznamu dnešek. @param {CountRow[]} rows @param {string} today */
+export function getFirstDay(rows, today) {
+  return rows.reduce((first, { day }) => day < first ? day : first, today);
+}
+
+/**
+ * Sečte vybrané období. Stránky, hry, zdroje, země a zařízení počítají jen pravděpodobné lidi,
+ * chyby i neověřené; návštěvy se rozdělují na lidi, neověřené a roboty.
+ * @param {CountRow[]} allRows @param {DayRange} range
+ */
+export function summarize(allRows, range) {
+  const rows = allRows.filter(({ day }) => day >= range.from && day <= range.to);
   const peopleRows = rows.filter(row => getAudience(row) === 'people');
   const visits = { people: 0, unverified: 0, bots: 0 };
   for (const row of rows) visits[getAudience(row)] += row.visits;
 
   return {
     visits,
-    ...countVisitsOverTime(rows, firstDay, today),
+    ...countVisitsOverTime(rows, range),
     pages: rankBy(peopleRows, row => row.page, 'opens'),
     games: countGames(peopleRows),
+    errors: countErrors(rows),
     sources: rankBy(peopleRows, row => row.source, 'visits'),
     countries: rankBy(peopleRows, row => row.country, 'visits'),
     devices: rankBy(peopleRows, row => row.device, 'visits'),

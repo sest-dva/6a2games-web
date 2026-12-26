@@ -16,7 +16,11 @@ window.GameScene = class GameScene extends Phaser.Scene {
 
     // začátek runu → vyžádat anti-cheat token pro pozdější odeslání času
     PS.LB.startRun();
-    if (window.SiteStats) SiteStats.recordPlay(); // měření návštěvnosti (docs/mereni.md)
+    // měření návštěvnosti (docs/mereni.md); smrt hlásí gameOver(), odchod do menu ukončení scény
+    if (window.SiteStats) {
+      SiteStats.recordPlayStart();
+      this.events.once('shutdown', () => SiteStats.recordPlayEnd(false));
+    }
 
     // mobil: samotná hra vyplní celý displej (ENVELOP); menu zůstávají na FIT
     if (PS.isTouch) PS.applyScaleMode(this, Phaser.Scale.ENVELOP);
@@ -1384,6 +1388,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
   gameOver() {
     if (this.over) return;
     this.over = true;
+    if (window.SiteStats) SiteStats.recordPlayEnd(true);
     this.hp = 0;
     this.player.setVelocity(0, 0);
     PS.Audio.death();

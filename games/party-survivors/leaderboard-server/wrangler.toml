@@ -2,6 +2,10 @@ name = "party-survivors-lb"
 main = "src/worker.js"
 compatibility_date = "2024-11-01"
 
+# Každou hodinu smaže kódy z IP adres starší než den (scheduled v src/worker.js).
+[triggers]
+crons = ["0 * * * *"]
+
 # D1 databáze žebříčku. "database_id" se doplní po `wrangler d1 create`.
 [[d1_databases]]
 binding = "DB"

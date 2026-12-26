@@ -17,13 +17,13 @@ Herní obsah a mechaniky popisuje [`docs/mechaniky.md`](docs/mechaniky.md).
 
 | Co | Čím |
 |---|---|
-| Engine | **Phaser 3.87** (arcade physics) přes CDN jsdelivr |
+| Engine | **Phaser 3.87** (arcade physics) z `vendor/phaser/` |
 | Jazyk | čistý JavaScript (ES6+), žádný framework, bundler ani ES moduly |
 | Grafika | **100 % procedurální** — `BootScene` kreslí vše do Canvas textur jednou při bootu (přechody, měkké stíny, tmavý obrys + dvoutónový rim-light); v repu žádné obrázky |
 | Vizuál | temná klubová atmosféra (barevné reflektory + vinětace v `GameScene`), nasvícené postavy s unikátními rysy, signature efekty útoků |
 | Zvuk | syntetické SFX přes WebAudio (`PS.Audio`) |
 | Hudba | jen ve hře (`GameScene`), tracky sekvenčně podle abecedy ve smyčce s crossfade, stream přes 2 HTML5 Audio (`PS.Music`), respektuje mute |
-| Písmo | **Baloo 2** (Google Fonts) — párty styl hry, plná česká diakritika; Permanent Marker jen pro tag „DON" |
+| Písmo | **Baloo 2** (z `vendor/fonts/`) — párty styl hry, plná česká diakritika; Permanent Marker jen pro tag „DON" |
 | Persistence | `localStorage` (klíče v `PS.STORAGE`): `ps_keys`, `ps_record`, `ps_name`, `ps_muted`, `ps_touch`; `ps_best` je legacy a maže se |
 | Platforma | PC + mobil na šířku. `Scale.FIT` na PC a v menu, `ENVELOP` ve hře na mobilu (kritický HUD chrání `PS.UI.safeInset()`); detekce `PS.isTouch` |
 | Žebříček | globální TOP 10 přes Cloudflare Worker + D1 ([`leaderboard-server/`](leaderboard-server/README.md)) — jediná část s `package.json` |

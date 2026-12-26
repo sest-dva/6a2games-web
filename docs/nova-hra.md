@@ -8,8 +8,8 @@ do menu, mobil, celá obrazovka, náhled odkazu).
 Platí pravidla z kořenového `CLAUDE.md` (bez buildu, česky, mobil na šířku first-class). Navíc:
 
 - **Hratelnost na prvním místě** — hra musí být zábavná a intuitivní, bez frustrace z bugů.
-- **Minimální závislosti** — jednoduché hry čistý JS; komplexní smí Phaser 3 přes CDN (jsdelivr,
-  s `integrity`).
+- **Minimální závislosti** — jednoduché hry čistý JS; komplexní smí Phaser 3. Knihovny i písma
+  se nenačítají z cizích serverů, leží ve `vendor/` (původ a licence v jeho `README.md`).
 - **Retro vibe, moderní kvalita** — CRT/arkádová estetika, ale kód čistý a robustní.
 - Písmo hry musí umět českou diakritiku.
 - **Binární assety na minimu.** Grafiku a zvuky přednostně generovat (Canvas, WebAudio).
@@ -42,7 +42,7 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
       návod „Sdílet → Přidat na plochu".
 - [ ] **Zvuk až po gestu:** AudioContext vytvořit/probudit (`resume()`) při uživatelské akci.
 - [ ] **Měření návštěvnosti:** `<script src="../../stats.js">` před ostatními skripty a volání
-      `if (window.SiteStats) SiteStats.recordPlay();` na začátku hraní. Složku hry přidat na server
+      volání `SiteStats.recordPlayStart()` a `recordPlayEnd(…)` podle [`mereni.md`](mereni.md). Složku hry přidat na server
       a do přehledu — viz [`mereni.md`](mereni.md#pravidla).
 - [ ] **`localStorage`** (používá-li ho hra) vždy v `try/catch` (soukromý režim), klíče
       s prefixem hry (`ps_…`).

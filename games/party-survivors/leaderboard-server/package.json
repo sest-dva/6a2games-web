@@ -1,6 +1,7 @@
 {
   "name": "party-survivors-leaderboard",
   "private": true,
+  "type": "module",
   "version": "1.0.0",
   "description": "Cloudflare Worker + D1 globální žebříček pro Party Survivors",
   "scripts": {

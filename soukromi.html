@@ -6,10 +6,8 @@
   <title>Soukromí – 6&amp;2 Games</title>
   <meta name="description" content="Co web 6&amp;2 Games počítá, co neukládá a jak si měření vypnout.">
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Baloo 2 umí českou diakritiku, písmo rozcestníku ne -->
-  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+  <link href="vendor/fonts/fonts.css" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; }
 
@@ -44,6 +42,7 @@
     }
     .switch:hover { color: #050010; background: #00ffff; }
     .switch[hidden] { display: none; }
+    .updated { margin-top: 32px; font-size: 15px; opacity: 0.75; }
   </style>
 </head>
 <body>
@@ -53,40 +52,49 @@
     <p class="lead">Zajímá nás, jestli sem někdo chodí a co tu hraje. Kdo přesně to je, nás nezajímá.</p>
 
     <h2>Co počítáme</h2>
-    <p>Za každý den si ukládáme jen součty:</p>
+    <p>Za každý den si ukládáme součty:</p>
     <ul>
-      <li>kolikrát se otevřela která stránka a kolikrát se opravdu hrálo,</li>
-      <li>odkud lidi přišli (třeba z Instagramu, z vyhledávače nebo přímo),</li>
+      <li>kolikrát se otevřela která stránka,</li>
+      <li>kolikrát se hrálo, jak dlouho a jestli se hra dohrála,</li>
+      <li>odkud lidi přišli (třeba z Instagramu, z plakátu s QR kódem, z vyhledávače nebo přímo),</li>
       <li>z jaké jsou země a jestli jsou na mobilu, nebo na počítači,</li>
-      <li>jestli to vypadá na člověka, nebo na robota – podle toho, jestli někdo klikl a jak se představí prohlížeč.</li>
+      <li>jestli to vypadá na člověka, nebo na robota – podle toho, jestli někdo klikl a jak se představí prohlížeč,</li>
+      <li>kolikrát se stránka rozbila, ať víme, co opravit.</li>
     </ul>
+    <p>K součtům si pamatujeme ještě hodinu, kdy přišel poslední záznam.</p>
 
     <h2>Co neukládáme</h2>
     <p>K počítání návštěv si neukládáme IP adresy, jména ani seznam jednotlivých návštěv. Jednoho
-      návštěvníka od druhého nepoznáme. Do tvého zařízení měření nic neukládá – jen když si ho níž
-      vypneš, zapamatuje si tvůj prohlížeč, že tě počítat nemáme.</p>
+      návštěvníka od druhého nepoznáme. Zemi určí podle IP adresy Cloudflare a my z toho uložíme jen
+      zkratku země. Do tvého zařízení měření nic neukládá – jen když si ho níž vypneš, zapamatuje si
+      tvůj prohlížeč, že tě počítat nemáme.</p>
 
     <h2>Party Survivors a žebříček</h2>
-    <p>Party Survivors si v tvém prohlížeči pamatuje herní jméno, rekord a nastavení. Do společného
-      žebříčku po konci hry pošle herní jméno, dosažený čas a hrdinu. Ukládá se
-      k tomu datum a kvůli podvodníkům i kód vypočítaný z IP adresy; samotnou adresu neukládáme. Nechceš, aby tě tam někdo
-      poznal? Nepoužívej svoje pravé jméno.</p>
+    <p>Party Survivors si v tvém prohlížeči pamatuje herní jméno, rekord a nastavení. Po konci hry pošle
+      do společného žebříčku herní jméno, dosažený čas a hrdinu. K výsledku se uloží i datum a už tam
+      zůstane. Nejlepších deset vidí každý. Nechceš, aby tě tam někdo poznal? Nepoužívej svoje pravé
+      jméno.</p>
+    <p>Kvůli podvodníkům k výsledku přidáme i kód vypočítaný z IP adresy. Samotnou adresu neukládáme
+      a kód po dni smažeme.</p>
 
     <h2>Kdo nám s webem pomáhá</h2>
-    <p>Prohlížeč se při návštěvě spojí i s těmihle službami a ty přitom, jako každý server, vidí tvoji
-      IP adresu:</p>
+    <p>Při návštěvě se tvůj prohlížeč spojí se dvěma službami. Obě přitom vidí tvoji IP adresu, jako
+      každý server na internetu:</p>
     <ul>
-      <li><strong>GitHub Pages</strong> – běží na něm celý web,</li>
-      <li><strong>Cloudflare</strong> – běží na něm počítadlo a žebříček Party Survivors a jeho nástroj Web Analytics nám
-        kreslí grafy návštěvnosti (bez cookies),</li>
-      <li><strong>Google Fonts</strong> – písma,</li>
-      <li><strong>jsDelivr</strong> – knihovna, na které běží Party Survivors.</li>
+      <li><strong>GitHub Pages</strong> – běží na něm celý web. IP adresy návštěvníků si kvůli
+        bezpečnosti ukládá.</li>
+      <li><strong>Cloudflare</strong> – běží na něm počítadlo a žebříček Party Survivors. Jeho nástroj Web
+        Analytics nám navíc kreslí grafy: co lidi otevírají, odkud přišli, z jaké jsou země, jaký mají
+        prohlížeč, systém a zařízení a jak rychle se jim stránky načítají. Cookies nepoužívá.</li>
     </ul>
 
     <h2>Nechci, abyste mě počítali</h2>
+    <p>Vypnutí platí pro naše počítadlo i grafy od Cloudflare. Žebříček Party Survivors funguje dál.</p>
     <p id="opt-out-status">Měření se dá vypnout pro každý prohlížeč zvlášť.</p>
     <a class="switch" id="opt-out" href="?nemerit=1">Nepočítejte mě</a>
     <a class="switch" id="opt-in" href="?nemerit=0" hidden>Klidně mě zase počítejte</a>
+
+    <p class="updated">Naposledy upraveno v prosinci 2026.</p>
   </main>
 
   <script src="stats.js"></script>

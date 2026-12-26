@@ -36,7 +36,7 @@ mění jeho rychlost, mrtvou zónu a odchylku (`AI_CONFIGS`).
 ## Technologie a soubory
 
 - Čisté HTML/CSS/JS, kreslení do `<canvas>`, logika v jedné IIFE na konci `index.html`.
-  Písmo hry Courier New; Baloo 2 (Google Fonts) jen pro výzvu k otočení a hlášku o celé obrazovce.
+  Písmo hry Courier New; Baloo 2 (z `vendor/fonts/`) jen pro výzvu k otočení a hlášku o celé obrazovce.
 - Zvuk: herní pípáky a znělka gólu syntetizované přes WebAudio; hlasové klipy mystery boxů jako MP3.
 - **Assety (záměrná výjimka z „minima assetů"):**
 

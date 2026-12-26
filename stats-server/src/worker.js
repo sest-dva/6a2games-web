@@ -2,12 +2,12 @@
 // Počítadlo návštěvnosti webu 6&2 Games (Cloudflare Worker + D1)
 // ------------------------------------------------------------
 // Endpoint:
-//   POST /record  <- { type: 'open' | 'play', … }  (tvar viz StatsRecord v classify.js)
+//   POST /record  <- { type: 'open' | 'play' | …, … }  (tvar viz StatsRecord v classify.js)
 //
 // Ukládají se jen denní součty, žádné adresy ani jednotlivé návštěvy. Žádný tajný klíč:
 // čísla podvrhnout jde, ale díky pevným výčtům a dennímu stropu jen v omezené míře.
 // ============================================================
-import { classifyRecord, toCzechDay } from './classify.js';
+import { classifyRecord, COUNT_COLUMNS, toCzechDay } from './classify.js';
 
 /** @typedef {{ DB: D1Database, ALLOWED_ORIGINS: string }} Env nastavení z wrangler.toml */
 
@@ -17,6 +17,15 @@ import { classifyRecord, toCzechDay } from './classify.js';
 const DAILY_WRITE_CAP = 20000;
 // Součet dne se nečte při každém záznamu: při zaplavení by čtení vyčerpalo jiný společný limit.
 const WRITE_COUNT_MAX_AGE_MS = 60 * 1000;
+
+// Návštěva se zapisuje spolu s otevřením, ostatní sloupce mají každý svůj zápis.
+const WRITE_TOTAL_SQL = `SELECT SUM(${COUNT_COLUMNS.filter(column => column !== 'visits').join(' + ')}) AS total
+  FROM daily_counts WHERE day = ?`;
+const ADD_COUNTS_SQL = `
+  INSERT INTO daily_counts (day, page, visitor_group, source, country, device, last_at, ${COUNT_COLUMNS.join(', ')})
+  VALUES (?, ?, ?, ?, ?, ?, ?, ${COUNT_COLUMNS.map(() => '?').join(', ')})
+  ON CONFLICT DO UPDATE SET last_at = excluded.last_at,
+    ${COUNT_COLUMNS.map(column => `${column} = ${column} + excluded.${column}`).join(', ')}`;
 
 const MAX_BODY_LENGTH = 2000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -44,25 +53,21 @@ function parseRecord(body) {
 async function isOverDailyCap(db, day, now) {
   const isStale = now - writeCount.readAt > WRITE_COUNT_MAX_AGE_MS;
   if (writeCount.day !== day || isStale) {
-    const total = await db.prepare('SELECT SUM(opens + plays) AS total FROM daily_counts WHERE day = ?')
-      .bind(day).first('total');
+    const total = await db.prepare(WRITE_TOTAL_SQL).bind(day).first('total');
     Object.assign(writeCount, { day, total: Number(total) || 0, readAt: now });
   }
   return writeCount.total >= DAILY_WRITE_CAP;
 }
 
 /** @param {D1Database} db @param {string} day @param {import('./classify.js').ClassifiedRecord} classified
- *  @param {boolean} isPlay @param {number} now */
-async function addToDailyCounts(db, day, classified, isPlay, now) {
+ *  @param {number} now */
+async function addToDailyCounts(db, day, classified, now) {
   // Jen hodina: u řádku s jedinou návštěvou by přesný čas byl záznamem o té návštěvě.
   const lastHour = now - now % HOUR_MS;
-  await db.prepare(
-    `INSERT INTO daily_counts (day, page, visitor_group, source, country, device, opens, visits, plays, last_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET opens = opens + excluded.opens, visits = visits + excluded.visits,
-       plays = plays + excluded.plays, last_at = excluded.last_at`)
-    .bind(day, classified.page, classified.visitorGroup, classified.source, classified.country, classified.device,
-      isPlay ? 0 : 1, !isPlay && classified.isVisit ? 1 : 0, isPlay ? 1 : 0, lastHour)
+  const { page, visitorGroup, source, country, device, counts } = classified;
+  await db.prepare(ADD_COUNTS_SQL)
+    .bind(day, page, visitorGroup, source, country, device, lastHour,
+      ...COUNT_COLUMNS.map(column => counts.includes(column) ? 1 : 0))
     .run();
   writeCount.total++;
 }
@@ -72,7 +77,7 @@ async function handleRecord(request, env) {
   if (!env.ALLOWED_ORIGINS.split(',').includes(request.headers.get('Origin') || '')) return emptyResponse(403);
 
   const record = parseRecord(await request.text());
-  if (!record || (record.type !== 'open' && record.type !== 'play')) return emptyResponse(400);
+  if (!record) return emptyResponse(400);
   const classified = classifyRecord(record, {
     userAgent: request.headers.get('User-Agent') || '',
     country: request.cf?.country,
@@ -82,7 +87,7 @@ async function handleRecord(request, env) {
   const now = Date.now();
   const day = toCzechDay(new Date(now));
   if (await isOverDailyCap(env.DB, day, now)) return emptyResponse(429);
-  await addToDailyCounts(env.DB, day, classified, record.type === 'play', now);
+  await addToDailyCounts(env.DB, day, classified, now);
   return emptyResponse(204);
 }
 

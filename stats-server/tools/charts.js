@@ -1,5 +1,6 @@
 // Grafy přehledu jako hotové HTML a SVG. Barvy a vzhled jsou v page/style.css, bublinu
 // s hodnotami ukazuje page/client.js podle atributu data-tip.
+// Běží i v prohlížeči (vkládá ho report-page.js), proto nesmí používat nic z Node.
 
 const COLUMN_CHART = { width: 960, height: 260, left: 44, right: 8, top: 12, bottom: 28 };
 const MAX_COLUMN_WIDTH = 24;
@@ -63,7 +64,7 @@ function renderSegments(values, series, { x, width, baseline, unitHeight }) {
 
 /**
  * Skládané sloupce v čase.
- * @param {{ label: string, values: number[] }[]} columns
+ * @param {{ label: string, axisLabel: string, values: number[] }[]} columns
  * @param {{ name: string, className: string }[]} series odspodu nahoru
  * @param {string} title popis grafu pro čtečku
  */
@@ -75,16 +76,16 @@ export function renderColumnChart(columns, series, title) {
   const barWidth = Math.min(MAX_COLUMN_WIDTH, slotWidth * 0.7);
   const labelEvery = Math.ceil(columns.length / MAX_AXIS_LABELS);
 
-  const bars = columns.map(({ label, values }, i) => {
+  const bars = columns.map(({ label, axisLabel, values }, i) => {
     const center = left + slotWidth * (i + 0.5);
     const segments = renderSegments(values, series, {
       x: center - barWidth / 2, width: barWidth, baseline: top + plotHeight, unitHeight: plotHeight / axisMax,
     });
     const tip = [label, ...series.map(({ name }, seriesIndex) => `${formatCount(values[seriesIndex])} ${name}`)].join('\n');
-    const axisLabel = i % labelEvery === 0
-      ? `<text class="tick" x="${center}" y="${height - 8}" text-anchor="middle">${escapeHtml(label)}</text>` : '';
+    const tick = i % labelEvery === 0
+      ? `<text class="tick" x="${center}" y="${height - 8}" text-anchor="middle">${escapeHtml(axisLabel)}</text>` : '';
     return `<g class="column" tabindex="0" data-tip="${escapeHtml(tip)}">` +
-      `<rect class="hit" x="${center - slotWidth / 2}" y="${top}" width="${slotWidth}" height="${plotHeight}"/>${segments}</g>${axisLabel}`;
+      `<rect class="hit" x="${center - slotWidth / 2}" y="${top}" width="${slotWidth}" height="${plotHeight}"/>${segments}</g>${tick}`;
   }).join('');
 
   return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}">${renderGrid(axisMax)}${bars}</svg>`;
@@ -98,7 +99,7 @@ export function renderLegend(series) {
 
 /** Vodorovné pruhy s hodnotou na konci. @param {{ name: string, count: number }[]} bars */
 export function renderBars(bars) {
-  const max = Math.max(...bars.map(({ count }) => count));
+  const max = Math.max(1, ...bars.map(({ count }) => count));
   return `<ul class="bars">${bars.map(({ name, count }) =>
     `<li><span class="name">${escapeHtml(name)}</span>` +
     `<span class="track"><span class="bar" style="width:${(count / max * 100).toFixed(1)}%"></span>` +

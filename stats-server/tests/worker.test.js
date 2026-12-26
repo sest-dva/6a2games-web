@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
+import { COUNT_COLUMNS } from '../src/classify.js';
 import worker from '../src/worker.js';
 import { createDatabase } from './memory-database.js';
 
@@ -36,7 +37,7 @@ const send = async (...args) => (await request(...args)).status;
 const OPEN = { type: 'open', page: 'pong', navigation: 'navigate', referrerHost: '', interacted: true };
 
 // ---------- Počítání ----------
-test('otevření, návštěvy a hraní se přičítají do jednoho řádku dne', async () => {
+test('všechny druhy záznamů se přičítají do jednoho řádku dne', async () => {
   startNewDay();
   const db = createDatabase();
 
@@ -44,12 +45,17 @@ test('otevření, návštěvy a hraní se přičítají do jednoho řádku dne',
     await send(db, OPEN),
     await send(db, { ...OPEN, navigation: 'reload' }),
     await send(db, { ...OPEN, type: 'play' }),
+    await send(db, { ...OPEN, type: 'finish' }),
+    await send(db, { ...OPEN, type: 'error' }),
+    await send(db, { ...OPEN, type: 'duration', seconds: 90 }),
+    await send(db, { ...OPEN, type: 'duration', seconds: 100 }),
   ];
 
-  assert.deepEqual(statuses, [204, 204, 204]);
+  assert.deepEqual(statuses, Array(7).fill(204));
   assert.deepEqual(db.readRows(), [{
     day: toDay(testDay), page: 'pong', visitor_group: 'active', source: 'direct', country: 'CZ', device: 'desktop',
-    opens: 2, visits: 1, plays: 1, last_at: testDay,
+    last_at: testDay, opens: 2, visits: 1, plays: 1, finishes: 1, errors: 1,
+    plays_under_1_min: 0, plays_1_to_5_min: 2, plays_5_to_15_min: 0, plays_over_15_min: 0,
   }]);
 });
 
@@ -81,6 +87,7 @@ const REJECTED_CASES = [
   { what: 'hodnota, která není záznam', body: 'null', status: 400 },
   { what: 'příliš dlouhý záznam', body: { ...OPEN, referrerHost: 'a'.repeat(3000) }, status: 400 },
   { what: 'neznámý druh záznamu', body: { ...OPEN, type: 'smazat' }, status: 400 },
+  { what: 'nekonečná délka hraní', body: '{"type":"duration","page":"pong","seconds":1e999}', status: 400 },
   { what: 'neznámá stránka', body: { ...OPEN, page: 'cizi' }, status: 400 },
   { what: 'jiná adresa serveru', body: OPEN, options: { path: '/' }, status: 404 },
   { what: 'čtení místo zápisu', body: null, options: { method: 'GET' }, status: 404 },
@@ -96,9 +103,9 @@ for (const { what, body, options, status } of REJECTED_CASES) {
 }
 
 // ---------- Denní strop zápisů ----------
-function fillDay(db, day, opens, plays = 0) {
-  db.sqlite.prepare(`INSERT INTO daily_counts VALUES (?, 'hub', 'active', 'direct', 'CZ', 'desktop', ?, 0, ?, 0)`)
-    .run(day, opens, plays);
+function fillDay(db, day, count, column = 'opens') {
+  db.sqlite.prepare(`INSERT INTO daily_counts (day, page, visitor_group, source, country, device, last_at, ${column})
+    VALUES (?, 'hub', 'active', 'direct', 'CZ', 'desktop', 0, ?)`).run(day, count);
 }
 
 test('po dosažení denního stropu se další záznam nezapíše', async () => {
@@ -113,12 +120,14 @@ test('po dosažení denního stropu se další záznam nezapíše', async () => 
   assert.deepEqual(db.readRows(), rowsAtCap);
 });
 
-test('do denního stropu se počítá i hraní', async () => {
-  startNewDay();
-  const db = createDatabase();
-  fillDay(db, toDay(testDay), DAILY_WRITE_CAP / 2, DAILY_WRITE_CAP / 2);
+test('do denního stropu se počítají všechny druhy zápisů, návštěva ne (zapisuje se s otevřením)', async () => {
+  for (const column of COUNT_COLUMNS) {
+    startNewDay();
+    const db = createDatabase();
+    fillDay(db, toDay(testDay), DAILY_WRITE_CAP, column);
 
-  assert.equal(await send(db, OPEN), 429);
+    assert.equal(await send(db, OPEN), column === 'visits' ? 204 : 429, column);
+  }
 });
 
 test('strop se po české půlnoci hned uvolní', async () => {

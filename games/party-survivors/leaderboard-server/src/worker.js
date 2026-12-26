@@ -5,6 +5,7 @@
 //   GET  /leaderboard  -> { scores: [{ rank, name, time, hero, date }] }
 //   POST /start        -> { token }            (anti-cheat session token)
 //   POST /score        -> { scores: [...] }    (odeslání dosaženého času)
+// Každou hodinu navíc sám smaže kódy z IP adres starší než den (viz scheduled níž).
 //
 // Úložiště: D1 (SQLite, binding "DB").
 // Tajný klíč: env.LB_SECRET (nastavuje se přes `wrangler secret put LB_SECRET`,
@@ -30,6 +31,7 @@ const TOKEN_MAX_AGE = 6 * 60 * 60 * 1000; // token platí max 6 h
 const TIME_TOLERANCE = 8;                // s — povolená odchylka real vs. nárokovaný čas
 const RATE_LIMIT = 30;                    // max odeslání z jedné IP za okno
 const RATE_WINDOW = 10 * 60 * 1000;       // 10 min
+const IP_HASH_MAX_AGE_MS = 24 * 60 * 60 * 1000; // slibuje soukromi.html; na rate limit stačí RATE_WINDOW
 
 // ---------- CORS ----------
 function corsHeaders(request) {
@@ -119,7 +121,7 @@ async function handleScore(request, env) {
   if (ageMs / 1000 < time - TIME_TOLERANCE) return json(request, { error: 'too fast' }, 403);
 
   // --- hrdina (bílá listina) ---
-  if (!HERO_NAMES[heroId]) return json(request, { error: 'bad hero' }, 400);
+  if (!Object.hasOwn(HERO_NAMES, heroId)) return json(request, { error: 'bad hero' }, 400);
 
   // --- jméno: odstranit řídicí znaky, oříznout na 12 znaků ---
   name = String(name == null ? '' : name).replace(/[\x00-\x1f]/g, '').trim().slice(0, 12);
@@ -158,7 +160,18 @@ async function handleScore(request, env) {
   return handleLeaderboard(request, env);
 }
 
+// ---------- soukromí: výsledek zůstává, kód z IP adresy po dni ne ----------
+async function forgetOldIpHashes(env, now) {
+  await env.DB.prepare('UPDATE scores SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?')
+    .bind(now - IP_HASH_MAX_AGE_MS).run();
+}
+
 export default {
+  // Spouští Cloudflare podle [triggers] ve wrangler.toml.
+  async scheduled(controller, env) {
+    await forgetOldIpHashes(env, controller.scheduledTime);
+  },
+
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { headers: corsHeaders(request) });

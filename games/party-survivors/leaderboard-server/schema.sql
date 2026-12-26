@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS scores (
   name       TEXT    NOT NULL,
   time       REAL    NOT NULL,   -- čas přežití v sekundách
   hero_id    TEXT    NOT NULL,   -- id hrdiny (mapuje se na jméno ve Workeru)
-  ip_hash    TEXT,               -- hash IP (rate limit, nikdy ne čistá IP)
+  ip_hash    TEXT,               -- hash IP (rate limit, nikdy ne čistá IP); po dni ho server smaže
   created_at INTEGER NOT NULL    -- epoch ms
 );
 

@@ -19,10 +19,8 @@
 <meta property="og:url" content="https://6a2games.cz/games/pong/index.html">
 <meta property="og:image" content="https://6a2games.cz/favicon.png">
 <meta name="twitter:card" content="summary">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Baloo 2 – sjednoceno s Party Survivors (výzva k otočení + hláška „celá obrazovka") -->
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&display=swap" rel="stylesheet">
+<link href="../../vendor/fonts/fonts.css" rel="stylesheet">
 <style>
   html, body {
     margin: 0;
@@ -950,6 +948,7 @@
 
   // ─── Přechody stavů ───────────────────────────────────────────────────────
   function goToMenu() {
+    if (window.SiteStats) SiteStats.recordPlayEnd(false);
     player.score = 0;
     right.score  = 0;
     lastWinner   = null;
@@ -962,7 +961,7 @@
   }
 
   function startNewMatch() {
-    if (window.SiteStats) SiteStats.recordPlay(); // měření návštěvnosti (docs/mereni.md)
+    if (window.SiteStats) SiteStats.recordPlayStart(); // měření návštěvnosti (docs/mereni.md)
     preloadAssets(); // načti fotky + krabici (jen poprvé) — ne hned při otevření stránky
     player.score = 0;
     right.score  = 0;
@@ -1272,6 +1271,7 @@
     initBall();
     if (player.score >= winScore || right.score >= winScore) {
       state = STATE.GAMEOVER;
+      if (window.SiteStats) SiteStats.recordPlayEnd(true);
       setTimeout(() => showEndScreen(player.score > right.score), 400);
     } else {
       state = STATE.READY;

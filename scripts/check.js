@@ -6,8 +6,8 @@
 // i když některá předchozí selže, aby jeden běh ohlásil všechny problémy.
 //
 // Spuštění:  node scripts/check.js [--rychle]
-//   --rychle  vynechá kontroly, které potřebují internet: výpadek připojení není chyba
-//             v kódu a hook na konci odpovědi, který rychlé kontroly pouští, by ho tak hlásil
+//   --rychle  vynechá pomalé kontroly v prohlížeči a tu, která potřebuje internet (výpadek
+//             připojení není chyba v kódu); pouští je tak hook na konci odpovědi
 //   exit 0 = vše prošlo, exit 1 = něco selhalo (vypíše co).
 // ============================================================
 'use strict';
@@ -18,7 +18,7 @@ const { ROOT, listRepoFiles } = require('./lib/repo-files');
 const QUICK_FLAG = '--rychle';
 
 async function lint() {
-  const files = listRepoFiles('*.js', '*.cjs', '*.html');
+  const files = listRepoFiles('*.js', '*.cjs', '*.html', ':!vendor/'); // cizí kód se nekontroluje
   const eslint = new ESLint({ cwd: ROOT });
   const results = await eslint.lintFiles(files);
   const formatter = await eslint.loadFormatter('stylish');
@@ -48,10 +48,10 @@ const CHECKS = [
   { name: 'lint', run: lint },
   { name: 'typy', run: checkTypes },
   { name: 'testy a pokrytí', run: () => runNode('scripts/run-tests.js') },
-  { name: 'zranitelnosti knihoven', needsInternet: true, run: () => runNode('scripts/audit.js') },
+  { name: 'zranitelnosti knihoven', isSkippedInQuick: true, run: () => runNode('scripts/audit.js') },
   { name: 'shoda hrdinů hry a žebříčku', run: () => runNode('games/party-survivors/tools/check-heroes.js') },
-  { name: 'kouřový test', needsInternet: true, run: () => runNode('scripts/smoke.js') },
-  { name: 'chování v prohlížeči', needsInternet: true, run: runBrowserTests },
+  { name: 'kouřový test', isSkippedInQuick: true, run: () => runNode('scripts/smoke.js') },
+  { name: 'chování v prohlížeči', isSkippedInQuick: true, run: runBrowserTests },
 ];
 
 async function main() {
@@ -62,7 +62,7 @@ async function main() {
     return 1;
   }
   const isQuick = args.includes(QUICK_FLAG);
-  const checksToRun = isQuick ? CHECKS.filter(check => !check.needsInternet) : CHECKS;
+  const checksToRun = isQuick ? CHECKS.filter(check => !check.isSkippedInQuick) : CHECKS;
 
   const failed = [];
   for (const check of checksToRun) {
@@ -78,7 +78,7 @@ async function main() {
     console.error(`Kontroly selhaly: ${failed.join(', ')}`);
     return 1;
   }
-  console.log(isQuick ? 'Rychlé kontroly prošly (bez těch, které potřebují internet).' : 'Všechny kontroly prošly.');
+  console.log(isQuick ? 'Rychlé kontroly prošly (bez prohlížeče a zranitelností knihoven).' : 'Všechny kontroly prošly.');
   return 0;
 }
 

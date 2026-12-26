@@ -26,6 +26,7 @@ function openPage(url, {
   script = SCRIPT, sendBeacon = null,
 } = {}) {
   const sent = [];
+  let now = 0;
   const addedScripts = [];
   const listeners = [];
   const addEventListener = (type, listener) => { listeners.push({ type, listener }); };
@@ -40,7 +41,7 @@ function openPage(url, {
     location: new URL(url),
     history: { state: null, replaceState: (state, title, newUrl) => { context.location = new URL(newUrl); } },
     localStorage: storage,
-    performance: { getEntriesByType: () => [{ type: navigation }] },
+    performance: { getEntriesByType: () => [{ type: navigation }], now: () => now },
     navigator: {
       webdriver, maxTouchPoints: 0,
       sendBeacon: sendBeacon || ((endpoint, body) => { sent.push({ endpoint, ...JSON.parse(body) }); return true; }),
@@ -56,9 +57,15 @@ function openPage(url, {
   const fire = (type, event = {}) => {
     listeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ isTrusted: true, ...event }));
   };
-  return { sent, addedScripts, fire, document, stats: context.SiteStats, getUrl: () => context.location.href };
+  return {
+    sent, addedScripts, fire, document, stats: context.SiteStats,
+    getUrl: () => context.location.href,
+    passSeconds: seconds => { now += seconds * 1000; },
+    setHidden(hidden) { document.hidden = hidden; fire('visibilitychange'); },
+  };
 }
 
+const PONG = 'https://6a2games.cz/games/pong/index.html';
 const summary = sent => sent.map(({ type, interacted }) => ({ type, interacted }));
 
 // ---------- Kdy se záznam odešle ----------
@@ -93,15 +100,13 @@ test('odchod bez kliknutí se odešle jako otevření bez interakce', () => {
 });
 
 test('kdo si před prvním kliknutím odskočí do jiné záložky a pak hraje, není neověřený', () => {
-  const page = openPage('https://6a2games.cz/games/pong/index.html');
-  page.document.hidden = true;
-  page.fire('visibilitychange');
+  const page = openPage(PONG);
+  page.setHidden(true);
   assert.deepEqual(page.sent, []);
 
-  page.document.hidden = false;
-  page.fire('visibilitychange');
+  page.setHidden(false);
   page.fire('pointerdown');
-  page.stats.recordPlay();
+  page.stats.recordPlayStart();
 
   assert.deepEqual(summary(page.sent), [{ type: 'open', interacted: true }, { type: 'play', interacted: true }]);
 });
@@ -127,22 +132,134 @@ test('přednačtená stránka se začne počítat až po zobrazení', () => {
 
 // ---------- Hraní ----------
 test('hraní se odešle jednou, vždy až po otevření', () => {
-  const page = openPage('https://6a2games.cz/games/pong/index.html');
+  const page = openPage(PONG);
 
-  page.stats.recordPlay();
-  page.stats.recordPlay();
+  page.stats.recordPlayStart();
+  page.stats.recordPlayStart();
 
   assert.deepEqual(summary(page.sent), [{ type: 'open', interacted: true }, { type: 'play', interacted: true }]);
 });
 
 test('hraní nese stejné údaje jako už odeslané otevření', () => {
-  const page = openPage('https://6a2games.cz/games/pong/index.html', { referrer: 'https://6a2games.cz/' });
+  const page = openPage(PONG, { referrer: 'https://6a2games.cz/' });
   page.fire('pagehide'); // odchod, po kterém prohlížeč stránku obnovil z paměti
 
-  page.stats.recordPlay();
+  page.stats.recordPlayStart();
 
   const [open, play] = page.sent;
   assert.deepEqual(play, { ...open, type: 'play' });
+});
+
+test('dohraná hra se odešle jednou, odchod do menu dohrání není', () => {
+  const page = openPage(PONG);
+  const countFinishes = () => page.sent.filter(({ type }) => type === 'finish').length;
+
+  page.stats.recordPlayStart();
+  page.stats.recordPlayEnd(false);
+  assert.equal(countFinishes(), 0);
+  for (let match = 0; match < 2; match++) {
+    page.stats.recordPlayStart();
+    page.stats.recordPlayEnd(true);
+  }
+
+  assert.equal(countFinishes(), 1);
+});
+
+test('konec bez začátku se neposílá', () => {
+  const page = openPage(PONG);
+
+  page.stats.recordPlayEnd(true);
+
+  assert.deepEqual(page.sent, []);
+});
+
+const readDuration = page => page.sent.filter(({ type }) => type === 'duration').map(({ seconds }) => seconds);
+
+test('délka sečte všechny zápasy, bez menu a skryté záložky, a odejde až při odchodu', () => {
+  const page = openPage(PONG);
+
+  page.stats.recordPlayStart();
+  page.passSeconds(40);
+  page.setHidden(true);
+  page.passSeconds(1000);
+  page.setHidden(false);
+  page.passSeconds(20);
+  page.stats.recordPlayEnd(true);
+  page.passSeconds(300); // menu
+  page.stats.recordPlayStart();
+  page.passSeconds(5);
+  assert.deepEqual(readDuration(page), []);
+  page.fire('pagehide');
+  page.fire('pagehide');
+
+  assert.deepEqual(readDuration(page), [65]);
+});
+
+test('návrat na záložku s menu hodiny hraní nespustí', () => {
+  const page = openPage(PONG);
+  page.stats.recordPlayStart();
+  page.passSeconds(10);
+  page.stats.recordPlayEnd(false);
+
+  page.setHidden(true);
+  page.setHidden(false);
+  page.passSeconds(100);
+  page.fire('pagehide');
+
+  assert.deepEqual(readDuration(page), [10]);
+});
+
+test('hra dohraná až po návratu tlačítkem Zpět se započte jako dohraná', () => {
+  const page = openPage(PONG);
+  page.stats.recordPlayStart();
+  page.passSeconds(10);
+  page.fire('pagehide');
+
+  page.stats.recordPlayEnd(true); // prohlížeč stránku obnovil z paměti
+
+  assert.deepEqual(page.sent.map(({ type }) => type), ['open', 'play', 'duration', 'finish']);
+});
+
+test('kdo nehrál, délku neposílá', () => {
+  const page = openPage(PONG);
+
+  page.fire('pointerdown');
+  page.fire('pagehide');
+
+  assert.deepEqual(readDuration(page), []);
+});
+
+// ---------- Chyby na stránce ----------
+const OWN_ERROR = { filename: 'https://6a2games.cz/games/pong/index.html' };
+
+test('chyba před prvním kliknutím počká na otevření, další se už neposílají', () => {
+  const page = openPage(PONG);
+
+  page.fire('error', OWN_ERROR);
+  assert.deepEqual(page.sent, []);
+  page.fire('pointerdown');
+  page.fire('error', OWN_ERROR);
+
+  assert.deepEqual(summary(page.sent), [{ type: 'open', interacted: true }, { type: 'error', interacted: true }]);
+});
+
+test('chyba po kliknutí odejde hned a neposílá svůj popis', () => {
+  const page = openPage(PONG);
+  page.fire('pointerdown');
+
+  page.fire('error', { ...OWN_ERROR, message: 'x is not defined' });
+
+  const [open, error] = page.sent;
+  assert.deepEqual(error, { ...open, type: 'error' });
+});
+
+test('chyba z doplňku prohlížeče nebo cizího skriptu se nepočítá', () => {
+  const page = openPage(PONG);
+  page.fire('pointerdown');
+
+  for (const filename of ['', undefined, 'chrome-extension://abc/x.js', 'https://6a2games.cz.example.com/x.js']) page.fire('error', { filename });
+
+  assert.equal(page.sent.length, 1);
 });
 
 // ---------- Obsah záznamu ----------
@@ -184,8 +301,10 @@ for (const url of SILENT_PLACES) {
   test(`na adrese ${url} se nic neposílá`, () => {
     const page = openPage(url);
 
+    page.fire('error', { filename: page.getUrl() });
     page.fire('pointerdown');
-    page.stats.recordPlay();
+    page.stats.recordPlayStart();
+    page.stats.recordPlayEnd(true);
     page.fire('pagehide');
 
     assert.deepEqual(page.sent, []);
@@ -236,7 +355,9 @@ test('vypnutí v jiné záložce platí hned i pro už otevřenou stránku', () 
 
   openPage('https://6a2games.cz/soukromi.html?nemerit=1', { storage });
   game.fire('pointerdown');
-  game.stats.recordPlay();
+  game.stats.recordPlayStart();
+  game.stats.recordPlayEnd(true);
+  game.fire('pagehide');
 
   assert.deepEqual(game.sent, []);
 });
@@ -279,5 +400,6 @@ test('selhání odesílání stránku ani hru nezastaví', () => {
   const page = openPage('https://6a2games.cz/games/pong/index.html', { sendBeacon: denied });
 
   assert.doesNotThrow(() => page.fire('pointerdown'));
-  assert.doesNotThrow(() => page.stats.recordPlay());
+  assert.doesNotThrow(() => page.stats.recordPlayStart());
+  assert.doesNotThrow(() => page.stats.recordPlayEnd(true));
 });

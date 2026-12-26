@@ -4,7 +4,10 @@ import { getAxisMax, renderBars, renderColumnChart } from '../tools/charts.js';
 
 const SERIES = [{ name: 'lidé', className: 'series-1' }, { name: 'roboti', className: 'series-2' }];
 
-/** Svislý rozsah dílu sloupce: horní a dolní okraj z jeho tvaru. */
+/**
+ * Horní a dolní okraj dílu sloupce z jeho tvaru. Zaoblený díl začíná cestu dole
+ * (M x,dolní v nahoru q roh…), rovný nahoře (M x,horní h šířka v dolů…).
+ */
 function getSegmentRange(svg, className) {
   const path = svg.match(new RegExp(`class="${className}" d="([^"]+)"`))[1];
   const [, startY] = path.match(/^M[\d.]+,([\d.]+)/).map(Number);
@@ -19,7 +22,7 @@ test('osa se vejde nad nejvyšší hodnotu a dělí se na celé dílky', () => {
 });
 
 test('díly sloupce stojí na sobě a jejich výška odpovídá hodnotám', () => {
-  const svg = renderColumnChart([{ label: '1. 1.', values: [30, 10] }], SERIES, 'graf');
+  const svg = renderColumnChart([{ label: '1. 1. 2027', axisLabel: '1. 1.', values: [30, 10] }], SERIES, 'graf');
 
   const people = getSegmentRange(svg, 'series-1');
   const bots = getSegmentRange(svg, 'series-2');
@@ -31,9 +34,9 @@ test('díly sloupce stojí na sobě a jejich výška odpovídá hodnotám', () =
 });
 
 test('sloupec nese popis se všemi hodnotami pro bublinu', () => {
-  const svg = renderColumnChart([{ label: '1. 1.', values: [30, 0] }], SERIES, 'graf');
+  const svg = renderColumnChart([{ label: '1. 1. 2027', axisLabel: '1. 1.', values: [30, 0] }], SERIES, 'graf');
 
-  assert.ok(svg.includes('data-tip="1. 1.\n30 lidé\n0 roboti"'));
+  assert.ok(svg.includes('data-tip="1. 1. 2027\n30 lidé\n0 roboti"'));
   assert.equal(svg.includes('class="series-2"'), false);
 });
 

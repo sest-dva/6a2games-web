@@ -80,9 +80,9 @@ Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; 
 1. **lint** (ESLint, `eslint.config.cjs`) — chyby, ne formátování; soubory v gitu a nové, které
    git neignoruje. Automatický formátovač (Prettier) záměrně ne: přeformátoval by celý kód
    a zrušil zarovnané komentáře; formátování hlídá `.editorconfig` a revize čitelnosti;
-2. **typy** (TypeScript, `tsconfig.json`, server měření `stats-server/tsconfig.json`) — typy zapsané v komentářích JSDoc u nové logiky,
-   nástrojů a serverů; nic nesestavuje. Starší kód her a nástrojů se netypuje, nový soubor s logikou
-   přidat do `tsconfig.json`;
+2. **typy** (TypeScript, `tsconfig.json`, server měření `stats-server/tsconfig.json`) — typy
+   zapsané v komentářích JSDoc u nové logiky, nástrojů a serverů; nic nesestavuje. Starší kód her
+   a nástrojů se netypuje, nový soubor s logikou přidat do `tsconfig.json`;
 3. **testy a pokrytí** (`scripts/run-tests.js`) — všechny soubory `*.test.js` vestavěným během testů
    v Node. Laťka pokrytí (`COVERAGE_FLOOR`) platí pro každý soubor zvlášť; které soubory testy mít
    musí, říká `TESTED_LOGIC` — novou složku s logikou tam přidat. Logika nástrojů, která jde
@@ -91,10 +91,11 @@ Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; 
    s `package-lock.json`, potřebuje internet. Nález se řeší novější verzí; když není, výjimkou
    s důvodem v `ACCEPTED_ADVISORIES`;
 5. **shodu hrdinů** hry a žebříčku Party Survivors (`tools/check-heroes.js`);
-6. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník, stránku o soukromí a každou
-   hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce, `console.error`
-   nebo na souboru webu, který chybí v gitu (i když na disku je). Phaser bere ze skutečného CDN
-   (ověří i SRI), proto potřebuje internet. PC a mobil běží naráz ve dvou záložkách;
+6. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník, stránku
+   o soukromí a každou hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce,
+   `console.error`, na souboru webu, který chybí v gitu (i když na disku je), a na spojení se
+   službou, která není na `soukromi.html` (`DISCLOSED_SERVICES` v `browser/site.js`). PC a mobil
+   běží naráz ve dvou záložkách;
 7. **chování v prohlížeči** (`scripts/browser/*.browser.js`) — hlavní chování rozcestníku a her ve
    skutečném Chromu: co udělá klávesa nebo ťuknutí a co hráč uvidí. Test se píše přes
    `browserTest` (otevře stránku a selže i na chybě v konzoli); Pong si čas a náhodu řídí sám,
@@ -103,7 +104,7 @@ Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; 
 Kontroly v prohlížeči (6 a 7) běží po sobě a vedle nich se nepouští nic náročného na paměť. Celá
 sada má trvat zhruba do minuty (přání uživatele) — test, který by ji výrazně prodloužil, zkrátit.
 
-`npm run check:rychle` vynechá kontroly, které potřebují internet (4, 6 a 7); hodí se během práce, před
+`npm run check:rychle` vynechá kontroly v prohlížeči a tu, která potřebuje internet (4, 6 a 7); hodí se během práce, před
 commitem nestačí.
 
 **Knihovny nástrojů** a proč tu jsou: `typescript` a `@types/node` (kontrola typů; `@types/node`
@@ -229,3 +230,4 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
 - `scripts/run-tests.js`, `scripts/audit.js`, `scripts/hook-stop.js`
 - `scripts/lib/`, `scripts/tests/` a `scripts/browser/` (všechny soubory)
 - `index.html`, `soukromi.html`, `stats.js` a `stats-server/` (všechny soubory)
+- `games/party-survivors/leaderboard-server/src/` a `tests/`

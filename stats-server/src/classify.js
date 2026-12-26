@@ -9,7 +9,8 @@
 /**
  * Záznam z prohlížeče. Může v něm být cokoli, proto jsou všechny hodnoty neznámé.
  * @typedef {Object} StatsRecord
- * @property {unknown} [type] 'open' = otevření stránky, 'play' = začátek hraní
+ * @property {unknown} [type] druh záznamu (viz classifyCounts)
+ * @property {unknown} [seconds] jen u druhu 'duration': jak dlouho se hrálo
  * @property {unknown} [page] stránka webu (viz PAGES)
  * @property {unknown} [navigation] druh navigace podle Performance API
  * @property {unknown} [referrerHost] doména odkazující stránky, prázdná u přímého příchodu
@@ -20,10 +21,22 @@
  */
 /**
  * @typedef {{ page: string, visitorGroup: string, source: string, country: string, device: string,
- *   isVisit: boolean }} ClassifiedRecord
+ *   counts: string[] }} ClassifiedRecord counts: sloupce z COUNT_COLUMNS, které záznam zvýší o jedna
  */
 
 export const PAGES = new Set(['hub', 'pong', 'party-survivors', 'soukromi']);
+
+// Délka hraní se ukládá jen jako jeden ze čtyř sloupců, od nejkratší.
+const DURATION_RANGES = [
+  { column: 'plays_under_1_min', belowSeconds: 60 },
+  { column: 'plays_1_to_5_min', belowSeconds: 5 * 60 },
+  { column: 'plays_5_to_15_min', belowSeconds: 15 * 60 },
+  { column: 'plays_over_15_min', belowSeconds: Infinity },
+];
+/** Sloupce tabulky daily_counts, které se sčítají (význam viz schema.sql). */
+export const COUNT_COLUMNS = [
+  'opens', 'visits', 'plays', 'finishes', 'errors', ...DURATION_RANGES.map(({ column }) => column),
+];
 
 const OWN_HOSTS = new Set(['6a2games.cz', 'www.6a2games.cz']);
 
@@ -42,7 +55,11 @@ const SEARCH_BOT = new RegExp([
 const OTHER_BOT = /(?<!cu)bot\b|crawler|spider|headless|facebookexternalhit|lighthouse/i;
 
 // ---------- Odkud návštěvník přišel ----------
-const SOURCE_BY_TAG = new Map([['ig', 'instagram'], ['fb', 'facebook']]);
+// Značka v adrese (?z=…) říká, kde přesně odkaz visí; sama se neukládá.
+const SOURCE_BY_TAG = new Map([
+  ['ig', 'instagram'], ['ig-profil', 'instagram-profile'], ['ig-story', 'instagram-story'], ['fb', 'facebook'],
+  ['plakat', 'poster'], ['samolepka', 'sticker'],
+]);
 const SOURCE_BY_IN_APP_BROWSER = [
   { pattern: /\bInstagram\b/, source: 'instagram' },
   { pattern: /\bFBA[NV]\//, source: 'facebook' },
@@ -59,6 +76,11 @@ const SOURCE_BY_REFERRER = [
   { pattern: /(^|\.)search\.(seznam\.cz|yahoo\.com|brave\.com)$/, source: 'search' },
   { pattern: /^com\.google\.android\.googlequicksearchbox$/, source: 'search' }, // aplikace Google v Androidu
 ];
+
+/** Zdroje, které může mít návštěva; k nim ještě 'internal' (proklik uvnitř webu), který návštěva není. */
+export const VISIT_SOURCES = new Set([
+  'direct', 'other-site', ...SOURCE_BY_TAG.values(), ...SOURCE_BY_REFERRER.map(({ source }) => source),
+]);
 
 const MOBILE_DEVICE = /Mobi|Android|iPhone|iPad/i;
 const MAC = /Macintosh/;
@@ -106,22 +128,41 @@ function isVisit(record) {
     !OWN_HOSTS.has(toText(record.referrerHost).toLowerCase());
 }
 
+/** Co se záznamem zvýší; null = neznámý druh nebo nesmyslná délka. @param {StatsRecord} record @returns {string[] | null} */
+function classifyCounts(record) {
+  switch (record.type) {
+    case 'open': return isVisit(record) ? ['opens', 'visits'] : ['opens'];
+    case 'play': return ['plays'];
+    case 'finish': return ['finishes'];
+    case 'error': return ['errors'];
+    case 'duration': {
+      const { seconds } = record;
+      if (typeof seconds !== 'number' || seconds < 0) return null;
+      const range = DURATION_RANGES.find(({ belowSeconds }) => seconds < belowSeconds); // Infinity se nevejde nikam
+      return range ? [range.column] : null;
+    }
+    default: return null;
+  }
+}
+
 /**
- * Zařadí záznam (o otevření i o hraní); vrátí null, když stránku neznáme (takový záznam se nepočítá).
+ * Zařadí záznam; vrátí null, když neznáme stránku nebo druh záznamu nebo nedává smysl délka
+ * hraní (takový se nepočítá).
  * @param {StatsRecord} record
  * @param {{ userAgent: string, country: unknown }} request co o dotazu ví server sám
  * @returns {ClassifiedRecord | null}
  */
 export function classifyRecord(record, { userAgent, country }) {
   const page = toText(record.page);
-  if (!PAGES.has(page)) return null;
+  const counts = classifyCounts(record);
+  if (!PAGES.has(page) || !counts) return null;
   return {
     page,
     visitorGroup: classifyVisitorGroup(record, userAgent),
     source: classifySource(record, userAgent),
     country: /^[A-Z]{2}$/.test(toText(country)) ? toText(country) : 'XX',
     device: classifyDevice(record, userAgent),
-    isVisit: isVisit(record),
+    counts,
   };
 }
 

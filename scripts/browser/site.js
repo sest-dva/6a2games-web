@@ -2,8 +2,8 @@
 // Web pro kontroly v prohlížeči — společný základ kouřového testu a testů chování.
 // ------------------------------------------------------------
 // Malý statický server nad soubory v gitu a otevření stránky v nainstalovaném Google
-// Chromu. Phaser se načítá ze skutečného CDN (ověří se i SRI hash); ostatní externí
-// požadavky (fonty, žebříček, měření) se blokují, takže testy nic nezapíšou naostro.
+// Chromu. Požadavky mimo web se blokují, takže testy nic nezapíšou naostro; spojení se
+// službou, o které návštěvník neví ze soukromi.html, je chyba stránky.
 // ============================================================
 'use strict';
 const { execFileSync } = require('child_process');
@@ -15,8 +15,12 @@ const { ROOT } = require('../lib/repo-files');
 
 const PAGE_TIMEOUT_MS = 15000; // nejdelší čekání na cokoli na stránce
 
-// Externí požadavky, které smí projít (vše ostatní se zablokuje)
-const ALLOWED_EXTERNAL = ['https://cdn.jsdelivr.net/npm/phaser@'];
+// Služby, které web smí volat; nová patří i na soukromi.html
+const DISCLOSED_SERVICES = [
+  'https://party-survivors-lb.6a2.workers.dev/',
+  'https://6a2games-stats.6a2.workers.dev/',
+  'https://static.cloudflareinsights.com/',
+];
 
 const PC = { viewport: { width: 1280, height: 720 } };
 const MOBILE_LANDSCAPE = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
@@ -30,6 +34,7 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
@@ -82,10 +87,6 @@ async function openSite() {
   };
 }
 
-function isAllowedExternal(url) {
-  return ALLOWED_EXTERNAL.some(prefix => url.startsWith(prefix));
-}
-
 // Zapisuje do errors každou chybu, kterou stránka od téhle chvíle ohlásí.
 function collectErrors(page, baseUrl, errors) {
   page.on('pageerror', err => errors.push(err.stack || err.message));
@@ -99,24 +100,23 @@ function collectErrors(page, baseUrl, errors) {
       errors.push(`Soubor webu chybí nebo není v gitu: ${response.url().slice(baseUrl.length)} (${response.status()})`);
     }
   });
-  page.on('requestfailed', req => {
-    if (isAllowedExternal(req.url())) {
-      errors.push(`Nenačetl se ${req.url()} (${req.failure().errorText}) — zkontroluj připojení k internetu.`);
-    }
-  });
 }
 
 // Prázdná záložka s vlastním úložištěm. Chyby stránky se sbírají do errors;
 // záložku zavírá volající přes page.context().close().
 async function openTab(site, device) {
+  const errors = [];
   const context = await site.browser.newContext(device);
   await context.route('**/*', route => {
     const url = route.request().url();
-    return url.startsWith(site.baseUrl) || isAllowedExternal(url) ? route.continue() : route.abort('blockedbyclient');
+    if (url.startsWith(site.baseUrl)) return route.continue();
+    if (!DISCLOSED_SERVICES.some(prefix => url.startsWith(prefix))) {
+      errors.push(`Stránka se spojuje se službou, která není na soukromi.html: ${url}`);
+    }
+    return route.abort('blockedbyclient');
   });
   const page = await context.newPage();
   page.setDefaultTimeout(PAGE_TIMEOUT_MS);
-  const errors = [];
   collectErrors(page, site.baseUrl, errors);
   return { page, errors };
 }
