@@ -7,9 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Co to je
 
 **6&2 Games** (`6a2games.cz`) — web s retro arkádovými hrami v prohlížeči. `index.html` je
-rozcestník, každá hra má vlastní složku `games/<hra>/` (seznam: `ls games/`). Node má jen
-leaderboard backend Party Survivors (Cloudflare Worker) a vývojářské kontroly v kořenovém
-`package.json` (lint, kouřový test) — web sám se nebuildí.
+rozcestník, každá hra má vlastní složku `games/<hra>/` (seznam: `ls games/`). Node mají jen
+servery na Cloudflare (žebříček Party Survivors, počítadlo návštěvnosti `stats-server/`)
+a vývojářské kontroly v kořenovém `package.json` — web sám se nebuildí.
 
 ## Platí vždy
 
@@ -34,6 +34,7 @@ leaderboard backend Party Survivors (Cloudflare Worker) a vývojářské kontrol
 | upravuješ úvodní stránku, menu nebo její zvuk | `docs/rozcestnik.md` |
 | přidáváš hru / měníš prvky společné všem hrám (návrat do menu, mobil, náhled odkazu) | `docs/nova-hra.md` |
 | navrhuješ novou hru nebo pracuješ na nevydané (za heslem, nebo jen lokálně ve vlastní pracovní složce) | `_interni/<hra>/vize.md` + `postup.md` (mimo git) a `docs/nova-hra.md`, oddíl „Hra ve vývoji" |
+| měníš měření návštěvnosti, stránku o soukromí nebo přidáváš stránku webu | `docs/mereni.md` |
 | pushuješ, řešíš doménu, DNS nebo výpadek webu | `docs/provoz.md` |
 | navazuješ na rozdělanou práci | `postup.md` (mimo git) |
 | potřebuješ účty, DNS hodnoty, Cloudflare | `CLAUDE.local.md` (mimo git) |

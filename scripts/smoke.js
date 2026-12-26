@@ -45,6 +45,12 @@ const HUB_PAGE = {
   },
 };
 
+const PRIVACY_PAGE = {
+  name: 'Soukromí',
+  path: 'soukromi.html',
+  async play() { /* stránka jen k přečtení */ },
+};
+
 // Klíč = složka v games/
 const GAME_PAGES = {
   pong: {
@@ -127,7 +133,7 @@ async function main() {
   const site = await openSite();
   let anyFailed = false;
   try {
-    for (const pageDef of [HUB_PAGE, ...Object.values(GAME_PAGES)]) {
+    for (const pageDef of [HUB_PAGE, PRIVACY_PAGE, ...Object.values(GAME_PAGES)]) {
       // Obě velikosti naráz kvůli času; víc stránek najednou ne, šetří se paměť.
       const errorsByViewport = await Promise.all(
         VIEWPORTS.map(viewport => checkPage(site, pageDef, viewport)));

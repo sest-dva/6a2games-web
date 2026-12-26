@@ -523,6 +523,7 @@
   <button class="settings-touch-btn settings-touch-only" id="settings-touch-back">← Zpět</button>
 </div>
 
+<script src="../../stats.js"></script>
 <script>
 (() => {
   const canvas    = document.getElementById('game');
@@ -961,6 +962,7 @@
   }
 
   function startNewMatch() {
+    if (window.SiteStats) SiteStats.recordPlay(); // měření návštěvnosti (docs/mereni.md)
     preloadAssets(); // načti fotky + krabici (jen poprvé) — ne hned při otevření stránky
     player.score = 0;
     right.score  = 0;

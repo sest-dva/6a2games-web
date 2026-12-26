@@ -80,25 +80,25 @@ Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; 
 1. **lint** (ESLint, `eslint.config.cjs`) — chyby, ne formátování; soubory v gitu a nové, které
    git neignoruje. Automatický formátovač (Prettier) záměrně ne: přeformátoval by celý kód
    a zrušil zarovnané komentáře; formátování hlídá `.editorconfig` a revize čitelnosti;
-2. **typy** (TypeScript, `tsconfig.json`) — typy zapsané v komentářích JSDoc u nové logiky,
+2. **typy** (TypeScript, `tsconfig.json`, server měření `stats-server/tsconfig.json`) — typy zapsané v komentářích JSDoc u nové logiky,
    nástrojů a serverů; nic nesestavuje. Starší kód her a nástrojů se netypuje, nový soubor s logikou
    přidat do `tsconfig.json`;
 3. **testy a pokrytí** (`scripts/run-tests.js`) — všechny soubory `*.test.js` vestavěným během testů
    v Node. Laťka pokrytí (`COVERAGE_FLOOR`) platí pro každý soubor zvlášť; které soubory testy mít
    musí, říká `TESTED_LOGIC` — novou složku s logikou tam přidat. Logika nástrojů, která jde
-   testovat, patří do `scripts/lib/`, její testy do `scripts/tests/`;
+   testovat, patří do `scripts/lib/`, její testy do `scripts/tests/`; server má testy u sebe;
 4. **zranitelnosti knihoven** (`scripts/audit.js`) — `npm audit` nad každou složkou
    s `package-lock.json`, potřebuje internet. Nález se řeší novější verzí; když není, výjimkou
    s důvodem v `ACCEPTED_ADVISORIES`;
 5. **shodu hrdinů** hry a žebříčku Party Survivors (`tools/check-heroes.js`);
-6. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník a každou
+6. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník, stránku o soukromí a každou
    hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce, `console.error`
    nebo na souboru webu, který chybí v gitu (i když na disku je). Phaser bere ze skutečného CDN
    (ověří i SRI), proto potřebuje internet. PC a mobil běží naráz ve dvou záložkách;
 7. **chování v prohlížeči** (`scripts/browser/*.browser.js`) — hlavní chování rozcestníku a her ve
    skutečném Chromu: co udělá klávesa nebo ťuknutí a co hráč uvidí. Test se píše přes
    `browserTest` (otevře stránku a selže i na chybě v konzoli); Pong si čas a náhodu řídí sám,
-   u Party Survivors se čte stav scén.
+   u Party Survivors se čte stav scén. `stats.browser.js` zkouší měření od kliknutí po databázi.
 
 Kontroly v prohlížeči (6 a 7) běží po sobě a vedle nich se nepouští nic náročného na paměť. Celá
 sada má trvat zhruba do minuty (přání uživatele) — test, který by ji výrazně prodloužil, zkrátit.
@@ -107,7 +107,7 @@ sada má trvat zhruba do minuty (přání uživatele) — test, který by ji vý
 commitem nestačí.
 
 **Knihovny nástrojů** a proč tu jsou: `typescript` a `@types/node` (kontrola typů; `@types/node`
-drží hlavní verzi Node na počítači). `overrides` v `package.json` vnucuje `eslint-plugin-html`
+drží hlavní verzi Node na počítači), `@cloudflare/workers-types` (typy prostředí serveru měření). `overrides` v `package.json` vnucuje `eslint-plugin-html`
 novější `htmlparser2`, protože s verzí, kterou si žádá sám, má známé zranitelnosti — až plugin
 přejde na novější, výjimku smazat.
 
@@ -228,4 +228,4 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
 - `eslint.config.cjs`
 - `scripts/run-tests.js`, `scripts/audit.js`, `scripts/hook-stop.js`
 - `scripts/lib/`, `scripts/tests/` a `scripts/browser/` (všechny soubory)
-- `index.html`
+- `index.html`, `soukromi.html`, `stats.js` a `stats-server/` (všechny soubory)

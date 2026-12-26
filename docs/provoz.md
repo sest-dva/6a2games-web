@@ -11,6 +11,7 @@ Kdy číst: před `git push`, při práci s doménou nebo DNS, když web nejede.
   commitem, sloučením a pushem na `main` (hooky, viz [`kod.md`](kod.md#hooky-gitu)) — na GitHubu
   žádná kontrola neběží. Pushuje se ze složky, kde je `main` rozbalený a čistý, jinak hook push
   odmítne.
+- Počítadlo návštěvnosti se nasazuje zvlášť (Cloudflare) — viz [`stats-server/README.md`](../stats-server/README.md).
 - Leaderboard backend Party Survivors se nasazuje zvlášť (Cloudflare) —
   viz [`games/party-survivors/leaderboard-server/README.md`](../games/party-survivors/leaderboard-server/README.md).
 

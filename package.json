@@ -8,6 +8,7 @@
     "smoke": "node scripts/smoke.js"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
     "eslint": "10.17.0",

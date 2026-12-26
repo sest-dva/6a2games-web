@@ -1,0 +1,10 @@
+{
+  // Kontrola typů serveru (viz docs/kod.md); pouští ji scripts/check.js z kořene repa.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024"], // bez prostředí prohlížeče, server ho má vlastní
+    "types": ["@cloudflare/workers-types"]
+  },
+  "files": ["src/worker.js"],
+  "include": []
+}

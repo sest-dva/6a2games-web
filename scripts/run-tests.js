@@ -15,9 +15,12 @@ const { findCoverageGaps } = require('./lib/coverage');
 const { ROOT, listRepoFiles } = require('./lib/repo-files');
 
 // Kde je logika, která jde spustit bez prohlížeče (vzory pro git ls-files).
-const TESTED_LOGIC = ['scripts/lib/*.js'];
-// Spouští git nad skutečnou složkou; ověřuje ho každý běh kontrol, ne test.
-const WITHOUT_TESTS = new Set(['scripts/lib/repo-files.js']);
+const TESTED_LOGIC = ['scripts/lib/*.js', 'stats.js', 'stats-server/src/*.js', 'stats-server/tools/*.js'];
+const WITHOUT_TESTS = new Set([
+  'scripts/lib/repo-files.js',         // spouští git, ověřuje ho každý běh kontrol
+  'stats-server/tools/report.js',      // spouští nástroj Cloudflare a otevírá prohlížeč
+  'stats-server/tools/page/client.js', // běží jen v prohlížeči
+]);
 
 const COVERAGE_FLOOR = { lines: 90, branches: 85, functions: 90 };
 

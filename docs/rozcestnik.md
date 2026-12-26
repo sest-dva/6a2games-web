@@ -7,6 +7,9 @@ Kdy číst: při úpravě úvodní stránky, jejího menu nebo zvuku.
 - Položky her jsou odkazy `.menu-item` v `<nav>`. Popis webu v `<meta name="description">`
   a `og:description` vyjmenovává hry — při přidání hry upravit i ten.
 - Písmo **Press Start 2P** nemá české diakritiky → texty rozcestníku jen ASCII (velkými písmeny).
+- Pod hrami je malý odkaz `.privacy-link` na `soukromi.html` (co se měří, viz
+  [`mereni.md`](mereni.md)). Není to `.menu-item`: zvuk na něj nereaguje a značku pro návrat ze hry
+  neukládá.
 
 ## Zvuk: ambient, ne hudba
 

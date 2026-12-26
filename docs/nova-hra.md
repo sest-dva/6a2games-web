@@ -41,6 +41,9 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
 - [ ] **Celá obrazovka:** Fullscreen API + zámek orientace landscape; kde API chybí (iPhone Safari),
       návod „Sdílet → Přidat na plochu".
 - [ ] **Zvuk až po gestu:** AudioContext vytvořit/probudit (`resume()`) při uživatelské akci.
+- [ ] **Měření návštěvnosti:** `<script src="../../stats.js">` před ostatními skripty a volání
+      `if (window.SiteStats) SiteStats.recordPlay();` na začátku hraní. Složku hry přidat na server
+      a do přehledu — viz [`mereni.md`](mereni.md#pravidla).
 - [ ] **`localStorage`** (používá-li ho hra) vždy v `try/catch` (soukromý režim), klíče
       s prefixem hry (`ps_…`).
 
@@ -50,7 +53,8 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
    a jiný název vstupního souboru.
 2. Implementovat hru podle zásad a kontraktu výše a normy v [`kod.md`](kod.md).
 3. Záznam hry do `GAME_PAGES` ve `scripts/smoke.js` (jak ji spustit a chvíli hrát) a testy
-   hlavního chování do `scripts/browser/<hra>.browser.js`; celá hra projde revizí chyb (`high`) i čitelnosti podle [`kod.md`](kod.md).
+   hlavního chování do `scripts/browser/<hra>.browser.js` (hlášení „hrálo se" do
+   `stats.browser.js`); celá hra projde revizí chyb (`high`) i čitelnosti podle [`kod.md`](kod.md).
 4. `games/<nazev>/README.md` a `games/<nazev>/CLAUDE.md` podle šablony níže.
 5. Rozcestník: položka `.menu-item` v `<nav>` v `index.html` + doplnit hru do `description`
    a `og:description` (viz [`rozcestnik.md`](rozcestnik.md)).

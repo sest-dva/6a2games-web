@@ -16,6 +16,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
 
     // začátek runu → vyžádat anti-cheat token pro pozdější odeslání času
     PS.LB.startRun();
+    if (window.SiteStats) SiteStats.recordPlay(); // měření návštěvnosti (docs/mereni.md)
 
     // mobil: samotná hra vyplní celý displej (ENVELOP); menu zůstávají na FIT
     if (PS.isTouch) PS.applyScaleMode(this, Phaser.Scale.ENVELOP);

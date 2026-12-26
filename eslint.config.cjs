@@ -34,11 +34,17 @@ module.exports = [
 
   // Web: klasické skripty v prohlížeči (žádné moduly)
   {
-    files: ['**/*.html', 'menu-ambient.js', 'games/*/js/**/*.js'],
+    files: ['**/*.html', 'menu-ambient.js', 'stats.js', 'games/*/js/**/*.js', 'stats-server/tools/page/*.js'],
     plugins: { html },
     languageOptions: {
       sourceType: 'script',
       globals: { ...globals.browser },
+    },
+  },
+  {
+    files: ['games/**/*.html', 'games/*/js/**/*.js', 'soukromi.html'],
+    languageOptions: {
+      globals: { SiteStats: 'readonly' }, // počítadlo návštěvnosti ze stats.js
     },
   },
 
@@ -50,12 +56,21 @@ module.exports = [
     },
   },
 
-  // Leaderboard backend: Cloudflare Worker (ES modul, prostředí service workeru)
+  // Servery: Cloudflare Worker (ES modul, prostředí service workeru)
   {
-    files: ['games/party-survivors/leaderboard-server/src/**/*.js'],
+    files: ['games/party-survivors/leaderboard-server/src/**/*.js', 'stats-server/src/**/*.js'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.serviceworker },
+    },
+  },
+
+  // Nástroje a testy počítadla návštěvnosti: Node, ES moduly jako jejich server
+  {
+    files: ['stats-server/tools/*.js', 'stats-server/tests/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: { ...globals.node },
     },
   },
 

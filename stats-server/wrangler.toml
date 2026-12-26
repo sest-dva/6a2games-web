@@ -1,0 +1,13 @@
+name = "6a2games-stats"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+# Weby, ze kterých se záznamy přijímají (oddělené čárkou). Místní běh je přepisuje, viz package.json.
+[vars]
+ALLOWED_ORIGINS = "https://6a2games.cz,https://www.6a2games.cz"
+
+# D1 databáze součtů. "database_id" se doplní po `wrangler d1 create`.
+[[d1_databases]]
+binding = "DB"
+database_name = "6a2games-stats"
+database_id = "doplnit-po-zalozeni"

@@ -18,7 +18,9 @@ after(async () => {
 /**
  * Otevře stránku, provede scénář a ověří, že stránka přitom neohlásila žádnou chybu.
  * @param {string} name chování, které test hlídá
- * @param {{ device: object, path: string, beforeLoad?: (page: import('playwright-core').Page) => Promise<void> }} setup
+ * @param {{ device: object, path: string,
+ *   beforeLoad?: (page: import('playwright-core').Page, site: { baseUrl: string }) => Promise<void> }} setup
+ *   path je cesta na místním webu, nebo celá adresa, kterou beforeLoad podstrčí
  * @param {(page: import('playwright-core').Page) => Promise<void>} scenario
  */
 function browserTest(name, { device, path, beforeLoad }, scenario) {
@@ -27,8 +29,8 @@ function browserTest(name, { device, path, beforeLoad }, scenario) {
     const site = await sitePromise;
     const { page, errors } = await openTab(site, device);
     try {
-      if (beforeLoad) await beforeLoad(page);
-      await page.goto(site.baseUrl + path, { waitUntil: 'load' });
+      if (beforeLoad) await beforeLoad(page, site);
+      await page.goto(new URL(path, site.baseUrl).href, { waitUntil: 'load' });
       await scenario(page);
     } catch (err) {
       // Scénář často jen vyprší; skutečná příčina bývá v chybách, které stránka ohlásila.

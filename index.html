@@ -195,6 +195,22 @@
       transform: scale(0.98);
     }
 
+    .privacy-link {
+      align-self: center;
+      padding: 10px;
+      font-size: 0.6rem;
+      letter-spacing: 0.14em;
+      color: #b98ad6;
+      text-decoration: none;
+    }
+
+    .privacy-link:hover,
+    .privacy-link:focus-visible {
+      color: #00ffff;
+      outline: none;
+      text-decoration: underline;
+    }
+
     /* Úvodní „attract" překryv — zachytí první gesto (klik/klávesa/dotyk), aby se
        odemkl ambient zvuk menu. První klik tak nepadne rovnou na položku menu
        (ta by hned odvedla do hry a zvuk by se jen „probzukl"). z-index je pod
@@ -253,12 +269,14 @@
       <span class="arrow">&#9658;</span>
       <span>PARTY SURVIVORS</span>
     </a>
+    <a class="privacy-link" href="soukromi.html">SOUKROMI</a>
   </nav>
 
   <div id="enter-overlay" role="button" tabindex="0" aria-label="Vstoupit a zapnout zvuk">
     <span class="prompt">&#9658; KLIKNI PRO START &#9668;</span>
   </div>
 
+  <script src="stats.js"></script>
   <script src="menu-ambient.js"></script>
   <script>
     // ---- Úvodní „attract" překryv ----

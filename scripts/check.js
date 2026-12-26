@@ -31,6 +31,14 @@ function runNode(script, ...args) {
   return spawnSync(process.execPath, [script, ...args], { cwd: ROOT, stdio: 'inherit' }).status === 0;
 }
 
+function checkTypes() {
+  // Server má vlastní nastavení: prostředí Cloudflare a Node popisují tytéž názvy různě.
+  // Proběhnou obě kontroly, i když první selže.
+  return ['tsconfig.json', 'stats-server/tsconfig.json']
+    .map(project => runNode('node_modules/typescript/bin/tsc', '--project', project))
+    .every(Boolean);
+}
+
 function runBrowserTests() {
   // Jeden proces pro všechny soubory, aby sdílely jeden Chrome (viz browser/browser-test.js).
   return runNode('--test', '--test-isolation=none', ...listRepoFiles('*.browser.js'));
@@ -38,7 +46,7 @@ function runBrowserTests() {
 
 const CHECKS = [
   { name: 'lint', run: lint },
-  { name: 'typy', run: () => runNode('node_modules/typescript/bin/tsc', '--project', 'tsconfig.json') },
+  { name: 'typy', run: checkTypes },
   { name: 'testy a pokrytí', run: () => runNode('scripts/run-tests.js') },
   { name: 'zranitelnosti knihoven', needsInternet: true, run: () => runNode('scripts/audit.js') },
   { name: 'shoda hrdinů hry a žebříčku', run: () => runNode('games/party-survivors/tools/check-heroes.js') },

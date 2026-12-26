@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Soukromí – 6&amp;2 Games</title>
+  <meta name="description" content="Co web 6&amp;2 Games počítá, co neukládá a jak si měření vypnout.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Baloo 2 umí českou diakritiku, písmo rozcestníku ne -->
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+
+    body {
+      min-height: 100vh;
+      padding: 32px max(20px, env(safe-area-inset-right)) 48px max(20px, env(safe-area-inset-left));
+      font: 500 18px/1.55 "Baloo 2", "Trebuchet MS", sans-serif;
+      color: #efe6f7;
+      background: #050010 linear-gradient(#1a0033, #050010 600px) no-repeat;
+    }
+
+    main { max-width: 680px; margin: 0 auto; }
+    h1, h2 { font-weight: 800; line-height: 1.2; }
+    h1 { font-size: 40px; color: #ff2bd6; text-shadow: 0 0 18px rgba(255, 43, 214, 0.6); }
+    h2 { margin-top: 32px; font-size: 24px; color: #ffe600; }
+    p, ul { margin-top: 10px; }
+    ul { padding-left: 22px; }
+    li + li { margin-top: 6px; }
+    a { color: #00ffff; }
+    a:focus-visible { outline: 2px solid #ffe600; outline-offset: 3px; }
+
+    .lead { font-size: 21px; }
+    .back { display: inline-block; margin-bottom: 20px; padding: 8px 0; }
+
+    .switch {
+      display: inline-block;
+      margin-top: 14px;
+      padding: 10px 20px;
+      border: 2px solid #00ffff;
+      text-decoration: none;
+      font-weight: 800;
+    }
+    .switch:hover { color: #050010; background: #00ffff; }
+    .switch[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="index.html">← Zpět na hry</a>
+    <h1>Soukromí</h1>
+    <p class="lead">Zajímá nás, jestli sem někdo chodí a co tu hraje. Kdo přesně to je, nás nezajímá.</p>
+
+    <h2>Co počítáme</h2>
+    <p>Za každý den si ukládáme jen součty:</p>
+    <ul>
+      <li>kolikrát se otevřela která stránka a kolikrát se opravdu hrálo,</li>
+      <li>odkud lidi přišli (třeba z Instagramu, z vyhledávače nebo přímo),</li>
+      <li>z jaké jsou země a jestli jsou na mobilu, nebo na počítači,</li>
+      <li>jestli to vypadá na člověka, nebo na robota – podle toho, jestli někdo klikl a jak se představí prohlížeč.</li>
+    </ul>
+
+    <h2>Co neukládáme</h2>
+    <p>K počítání návštěv si neukládáme IP adresy, jména ani seznam jednotlivých návštěv. Jednoho
+      návštěvníka od druhého nepoznáme. Do tvého zařízení měření nic neukládá – jen když si ho níž
+      vypneš, zapamatuje si tvůj prohlížeč, že tě počítat nemáme.</p>
+
+    <h2>Party Survivors a žebříček</h2>
+    <p>Party Survivors si v tvém prohlížeči pamatuje herní jméno, rekord a nastavení. Do společného
+      žebříčku po konci hry pošle herní jméno, dosažený čas a hrdinu. Ukládá se
+      k tomu datum a kvůli podvodníkům i kód vypočítaný z IP adresy; samotnou adresu neukládáme. Nechceš, aby tě tam někdo
+      poznal? Nepoužívej svoje pravé jméno.</p>
+
+    <h2>Kdo nám s webem pomáhá</h2>
+    <p>Prohlížeč se při návštěvě spojí i s těmihle službami a ty přitom, jako každý server, vidí tvoji
+      IP adresu:</p>
+    <ul>
+      <li><strong>GitHub Pages</strong> – běží na něm celý web,</li>
+      <li><strong>Cloudflare</strong> – běží na něm počítadlo a žebříček Party Survivors a jeho nástroj Web Analytics nám
+        kreslí grafy návštěvnosti (bez cookies),</li>
+      <li><strong>Google Fonts</strong> – písma,</li>
+      <li><strong>jsDelivr</strong> – knihovna, na které běží Party Survivors.</li>
+    </ul>
+
+    <h2>Nechci, abyste mě počítali</h2>
+    <p id="opt-out-status">Měření se dá vypnout pro každý prohlížeč zvlášť.</p>
+    <a class="switch" id="opt-out" href="?nemerit=1">Nepočítejte mě</a>
+    <a class="switch" id="opt-in" href="?nemerit=0" hidden>Klidně mě zase počítejte</a>
+  </main>
+
+  <script src="stats.js"></script>
+  <script>
+    // Samotné vypnutí i zapnutí dělá stats.js podle parametru v adrese; tady se jen ukáže stav.
+    (function () {
+      if (!window.SiteStats) return;
+      const STATUS_TEXTS = {
+        'measured': 'V tomhle prohlížeči tě teď počítáme. Vypnout se to dá pro každý prohlížeč zvlášť.',
+        'opted-out': 'V tomhle prohlížeči tě nepočítáme.',
+        'opted-out-unsaved': 'Tuhle stránku nepočítáme, ale tvůj prohlížeč nám nedovolil si to zapamatovat. ' +
+          'Povol webu ukládání dat a zkus to znovu.',
+      };
+      function showOptOutState() {
+        const state = SiteStats.getOptOutState();
+        document.getElementById('opt-out-status').textContent = STATUS_TEXTS[state];
+        document.getElementById('opt-out').hidden = state !== 'measured';
+        document.getElementById('opt-in').hidden = state !== 'opted-out';
+      }
+      // Pageshow přijde i po návratu tlačítkem Zpět, kdy se stránka obnoví z paměti.
+      window.addEventListener('pageshow', showOptOutState);
+    })();
+  </script>
+</body>
+</html>

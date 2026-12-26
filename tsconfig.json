@@ -12,5 +12,5 @@
     "types": ["node"]
   },
   "files": ["scripts/audit.js", "scripts/hook-stop.js", "scripts/run-tests.js"],
-  "include": ["scripts/lib/*.js"]
+  "include": ["scripts/lib/*.js", "stats-server/tools/*.js"]
 }
