@@ -34,7 +34,7 @@ Adresu `*.workers.dev` z kroku 5 vlož do `js/leaderboard.js` (konstanta `PS.LB.
 
 - Živý od 9. 6. 2026 na free tieru Cloudflare: `https://party-survivors-lb.6a2.workers.dev`
   (= `PS.LB.API` v `js/leaderboard.js`). Klient je offline-safe — při výpadku hra běží dál bez žebříčku.
-- Jediná část repa s `package.json` / `node_modules`. Příkazy v této složce:
+- Má vlastní `package.json` / `node_modules` (`npm install` v této složce). Příkazy:
   - `npm run deploy` — `wrangler deploy` (**nasadí rovnou ostrý backend**),
   - `npm run tail` — `wrangler tail` (živé logy).
 - Účet, region D1 a další provozní údaje jsou v kořenovém `CLAUDE.local.md` (mimo git).

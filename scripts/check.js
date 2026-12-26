@@ -5,22 +5,20 @@
 // sloučením a pushem na main, které mění kód. Proběhnou všechny kontroly,
 // i když některá předchozí selže, aby jeden běh ohlásil všechny problémy.
 //
-// Spuštění:  node scripts/check.js
+// Spuštění:  node scripts/check.js [--rychle]
+//   --rychle  vynechá kontroly, které potřebují internet: výpadek připojení není chyba
+//             v kódu a hook na konci odpovědi, který rychlé kontroly pouští, by ho tak hlásil
 //   exit 0 = vše prošlo, exit 1 = něco selhalo (vypíše co).
 // ============================================================
 'use strict';
-const { execFileSync, spawnSync } = require('child_process');
-const path = require('path');
+const { spawnSync } = require('child_process');
 const { ESLint } = require('eslint');
+const { ROOT, listRepoFiles } = require('./lib/repo-files');
 
-const ROOT = path.resolve(__dirname, '..');
+const QUICK_FLAG = '--rychle';
 
-// Lintují se jen soubory v gitu — lokální složky mimo git (.wrangler/, _interni/…) ne.
 async function lint() {
-  // -z: bez něj git názvy s diakritikou vypíše v uvozovkách a zakódované
-  const files = execFileSync('git', ['ls-files', '-z', '*.js', '*.cjs', '*.html'], { cwd: ROOT, encoding: 'utf8' })
-    .split('\0')
-    .filter(Boolean);
+  const files = listRepoFiles('*.js', '*.cjs', '*.html');
   const eslint = new ESLint({ cwd: ROOT });
   const results = await eslint.lintFiles(files);
   const formatter = await eslint.loadFormatter('stylish');
@@ -29,19 +27,31 @@ async function lint() {
   return results.every(r => r.errorCount === 0);
 }
 
-function runNode(script) {
-  return spawnSync(process.execPath, [script], { cwd: ROOT, stdio: 'inherit' }).status === 0;
+function runNode(script, ...args) {
+  return spawnSync(process.execPath, [script, ...args], { cwd: ROOT, stdio: 'inherit' }).status === 0;
 }
 
 const CHECKS = [
   { name: 'lint', run: lint },
-  { name: 'hrdinové', run: () => runNode('games/party-survivors/tools/check-heroes.js') },
-  { name: 'kouřový test', run: () => runNode('scripts/smoke.js') },
+  { name: 'typy', run: () => runNode('node_modules/typescript/bin/tsc', '--project', 'tsconfig.json') },
+  { name: 'testy a pokrytí', run: () => runNode('scripts/run-tests.js') },
+  { name: 'zranitelnosti knihoven', needsInternet: true, run: () => runNode('scripts/audit.js') },
+  { name: 'shoda hrdinů hry a žebříčku', run: () => runNode('games/party-survivors/tools/check-heroes.js') },
+  { name: 'kouřový test', needsInternet: true, run: () => runNode('scripts/smoke.js') },
 ];
 
 async function main() {
+  const args = process.argv.slice(2);
+  const unknownArgs = args.filter(arg => arg !== QUICK_FLAG);
+  if (unknownArgs.length) {
+    console.error(`Neznámý parametr: ${unknownArgs.join(' ')} (platí jen ${QUICK_FLAG})`);
+    return 1;
+  }
+  const isQuick = args.includes(QUICK_FLAG);
+  const checksToRun = isQuick ? CHECKS.filter(check => !check.needsInternet) : CHECKS;
+
   const failed = [];
-  for (const check of CHECKS) {
+  for (const check of checksToRun) {
     console.log(`==> ${check.name}`);
     try {
       if (!(await check.run())) failed.push(check.name);
@@ -54,7 +64,7 @@ async function main() {
     console.error(`Kontroly selhaly: ${failed.join(', ')}`);
     return 1;
   }
-  console.log('Všechny kontroly prošly.');
+  console.log(isQuick ? 'Rychlé kontroly prošly (bez těch, které potřebují internet).' : 'Všechny kontroly prošly.');
   return 0;
 }
 

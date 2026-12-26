@@ -191,6 +191,17 @@ async function checkPage(browser, baseUrl, pageDef, viewport) {
 }
 
 // ---------- Běh ----------
+// Vypíše výsledek jedné stránky a vrátí, jestli prošla.
+function reportResult(label, errors) {
+  if (!errors.length) {
+    console.log(`✓ ${label}`);
+    return true;
+  }
+  console.error(`✗ ${label}`);
+  errors.forEach(e => console.error('    ' + e));
+  return false;
+}
+
 async function main() {
   const untested = findUntestedGames();
   if (untested.length) {
@@ -211,17 +222,12 @@ async function main() {
   let anyFailed = false;
   try {
     for (const pageDef of [HUB_PAGE, ...Object.values(GAME_PAGES)]) {
-      for (const viewport of VIEWPORTS) {
-        const errors = await checkPage(browser, baseUrl, pageDef, viewport);
-        const label = `${pageDef.name} (${viewport.name})`;
-        if (errors.length) {
-          anyFailed = true;
-          console.error(`✗ ${label}`);
-          errors.forEach(e => console.error('    ' + e));
-        } else {
-          console.log(`✓ ${label}`);
-        }
-      }
+      // Obě velikosti naráz kvůli času; víc stránek najednou ne, šetří se paměť.
+      const errorsByViewport = await Promise.all(
+        VIEWPORTS.map(viewport => checkPage(browser, baseUrl, pageDef, viewport)));
+      VIEWPORTS.forEach((viewport, i) => {
+        if (!reportResult(`${pageDef.name} (${viewport.name})`, errorsByViewport[i])) anyFailed = true;
+      });
     }
   } finally {
     await browser.close();

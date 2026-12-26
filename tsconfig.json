@@ -1,0 +1,16 @@
+{
+  // Kontrola typů zapsaných v komentářích JSDoc (viz docs/kod.md). Nic nesestavuje.
+  // Jen nová logika a nástroje; starší kód her a nástrojů typy nemá. Nový nástroj ve scripts/
+  // připsat do "files", scripts/lib/ se bere celá.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2024",
+    "module": "nodenext",
+    "types": ["node"]
+  },
+  "files": ["scripts/audit.js", "scripts/hook-stop.js", "scripts/run-tests.js"],
+  "include": ["scripts/lib/*.js"]
+}

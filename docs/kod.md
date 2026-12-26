@@ -76,13 +76,33 @@ starému hernímu kódu se testy zpětně nedopisují — jen při opravě chyby
 
 `scripts/check.js` je jediný zdroj pravdy; spustí:
 
-1. **lint** (ESLint, `eslint.config.cjs`) — chyby, ne formátování; jen soubory v gitu.
-   Automatický formátovač (Prettier) záměrně ne: přeformátoval by celý kód a zrušil zarovnané
-   komentáře; formátování hlídá `.editorconfig` a revize čitelnosti;
-2. **paritu hrdinů** Party Survivors (`tools/check-heroes.js`);
-3. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník a každou
+1. **lint** (ESLint, `eslint.config.cjs`) — chyby, ne formátování; soubory v gitu a nové, které
+   git neignoruje. Automatický formátovač (Prettier) záměrně ne: přeformátoval by celý kód
+   a zrušil zarovnané komentáře; formátování hlídá `.editorconfig` a revize čitelnosti;
+2. **typy** (TypeScript, `tsconfig.json`) — typy zapsané v komentářích JSDoc u nové logiky,
+   nástrojů a serverů; nic nesestavuje. Starší kód her a nástrojů se netypuje, nový soubor s logikou
+   přidat do `tsconfig.json`;
+3. **testy a pokrytí** (`scripts/run-tests.js`) — všechny soubory `*.test.js` vestavěným během testů
+   v Node. Laťka pokrytí (`COVERAGE_FLOOR`) platí pro každý soubor zvlášť; které soubory testy mít
+   musí, říká `TESTED_LOGIC` — novou složku s logikou tam přidat. Logika nástrojů, která jde
+   testovat, patří do `scripts/lib/`, její testy do `scripts/tests/`;
+4. **zranitelnosti knihoven** (`scripts/audit.js`) — `npm audit` nad každou složkou
+   s `package-lock.json`, potřebuje internet. Nález se řeší novější verzí; když není, výjimkou
+   s důvodem v `ACCEPTED_ADVISORIES`;
+5. **shodu hrdinů** hry a žebříčku Party Survivors (`tools/check-heroes.js`);
+6. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník a každou
    hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce, `console.error`
-   nebo na souboru webu, který chybí v gitu (i když na disku je). Phaser bere ze skutečného CDN (ověří i SRI), proto potřebuje internet.
+   nebo na souboru webu, který chybí v gitu (i když na disku je). Phaser bere ze skutečného CDN
+   (ověří i SRI), proto potřebuje internet. PC a mobil běží naráz ve dvou záložkách; vedle něj
+   nepouštět nic náročného na paměť.
+
+`npm run check:rychle` vynechá kontroly, které potřebují internet (4 a 6); hodí se během práce, před
+commitem nestačí.
+
+**Knihovny nástrojů** a proč tu jsou: `typescript` a `@types/node` (kontrola typů; `@types/node`
+drží hlavní verzi Node na počítači). `overrides` v `package.json` vnucuje `eslint-plugin-html`
+novější `htmlparser2`, protože s verzí, kterou si žádá sám, má známé zranitelnosti — až plugin
+přejde na novější, výjimku smazat.
 
 Po naklonování (jednou): `npm install` a `git config core.hooksPath .githooks` v kořeni repa.
 
@@ -112,13 +132,11 @@ Zapíná se v `.claude/settings.local.json` (mimo git, v každé pracovní slož
 Pomocnou funkci nebo proměnnou proto přidávat až s kódem, který ji používá — jinak ji hook
 nahlásí jako nepoužitou.
 
-### Zavádí se s prvním testovatelným kódem
+### Hook na konci odpovědi (Claude Code)
 
-Až vznikne první kód s testy (měření webu), přibude do `scripts/check.js`: běh testů a laťka
-pokrytí, kontrola typů zapsaných v komentářích u logiky a serverů, kontrola známých zranitelností
-knihoven (`npm audit`) a rychlý režim bez kouřového testu. Ten bude spouštět hook na konci
-odpovědi, když se v pracovní složce změnil kód. Po zavedení tenhle oddíl nahradit popisem
-skutečného stavu.
+`scripts/hook-stop.js` pustí rychlé kontroly, když Claude končí odpověď a v pracovní složce je
+necommitnutá změna kódu; chyby mu vrátí k opravě, ale jen jednou za odpověď. Zapíná se tamtéž:
+událost `Stop`, příkaz `node "<složka>/scripts/hook-stop.js"`.
 
 ## Ověření v prohlížeči
 
@@ -201,3 +219,5 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
 - `.githooks/` (všechny čtyři soubory)
 - `scripts/hook-lint.js`
 - `eslint.config.cjs`
+- `scripts/run-tests.js`, `scripts/audit.js`, `scripts/hook-stop.js`
+- `scripts/lib/` a `scripts/tests/` (všechny soubory)
