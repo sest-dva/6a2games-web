@@ -23,8 +23,8 @@
   const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
   const LOCAL_ENDPOINT = 'http://localhost:8787/record';
 
-  // Cloudflare Web Analytics: veřejný identifikátor webu; dokud chybí, nevkládá se.
-  const WEB_ANALYTICS_TOKEN = '';
+  // Cloudflare Web Analytics: veřejný identifikátor webu; bez něj se nevkládá.
+  const WEB_ANALYTICS_TOKEN = 'ba81b6e861894fafa496f1befa232b19';
   const WEB_ANALYTICS_SCRIPT = 'https://static.cloudflareinsights.com/beacon.min.js';
 
   const OPT_OUT_KEY = 'stats_opt_out';

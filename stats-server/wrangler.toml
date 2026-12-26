@@ -10,4 +10,4 @@ ALLOWED_ORIGINS = "https://6a2games.cz,https://www.6a2games.cz"
 [[d1_databases]]
 binding = "DB"
 database_name = "6a2games-stats"
-database_id = "doplnit-po-zalozeni"
+database_id = "9c6e2115-1144-4342-8352-7690603b6d11"
