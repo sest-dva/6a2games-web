@@ -1,0 +1,44 @@
+// ============================================================
+// Test chování stránky ve skutečném prohlížeči (soubory *.browser.js vedle).
+// ------------------------------------------------------------
+// Všechny testy sdílí jeden Chrome, každý má vlastní záložku a úložiště. Proto běží
+// v jednom procesu (--test-isolation=none, viz scripts/check.js).
+// ============================================================
+'use strict';
+const assert = require('node:assert/strict');
+const { after, test } = require('node:test');
+const { openSite, openTab } = require('./site');
+
+let sitePromise = null;
+
+after(async () => {
+  if (sitePromise) await (await sitePromise).close();
+});
+
+/**
+ * Otevře stránku, provede scénář a ověří, že stránka přitom neohlásila žádnou chybu.
+ * @param {string} name chování, které test hlídá
+ * @param {{ device: object, path: string, beforeLoad?: (page: import('playwright-core').Page) => Promise<void> }} setup
+ * @param {(page: import('playwright-core').Page) => Promise<void>} scenario
+ */
+function browserTest(name, { device, path, beforeLoad }, scenario) {
+  test(name, async () => {
+    sitePromise ??= openSite();
+    const site = await sitePromise;
+    const { page, errors } = await openTab(site, device);
+    try {
+      if (beforeLoad) await beforeLoad(page);
+      await page.goto(site.baseUrl + path, { waitUntil: 'load' });
+      await scenario(page);
+    } catch (err) {
+      // Scénář často jen vyprší; skutečná příčina bývá v chybách, které stránka ohlásila.
+      if (errors.length) throw new Error(`${err.message}\nChyby stránky:\n${errors.join('\n')}`, { cause: err });
+      throw err;
+    } finally {
+      await page.context().close();
+    }
+    assert.deepEqual(errors, []);
+  });
+}
+
+module.exports = { browserTest };

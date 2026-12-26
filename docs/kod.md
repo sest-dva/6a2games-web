@@ -54,8 +54,9 @@ Podle tohohle oddílu posuzuje kód revize čitelnosti.
 ## Testy
 
 Platí pro logiku, kterou jde spustit bez prohlížeče (výpočet výher, pravidla účtů a serverů,
-zařazování návštěv). Vykreslování a pocit ze hry hlídá kouřový test a ověření v prohlížeči; ke
-starému hernímu kódu se testy zpětně nedopisují — jen při opravě chyby v testovatelné logice.
+zařazování návštěv). Co jde ověřit jen na stránce (skóre, pauza, překryv, zvuk), mají testy
+chování v prohlížeči (`scripts/browser/`, viz Kontroly); pocit ze hry a vzhled ověření v prohlížeči.
+Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; oprava chyby test dostane.
 
 - **Případy před kódem.** Testované případy se sepíšou ze zadání kroku dřív, než vznikne kód:
   každé požadované chování má aspoň jeden test, chybové a okrajové případy vlastní.
@@ -93,10 +94,16 @@ starému hernímu kódu se testy zpětně nedopisují — jen při opravě chyby
 6. **kouřový test** (`scripts/smoke.js`) — v nainstalovaném Chromu otevře rozcestník a každou
    hru na PC i jako mobil na šířku, hry spustí a chvíli hraje. Selže na výjimce, `console.error`
    nebo na souboru webu, který chybí v gitu (i když na disku je). Phaser bere ze skutečného CDN
-   (ověří i SRI), proto potřebuje internet. PC a mobil běží naráz ve dvou záložkách; vedle něj
-   nepouštět nic náročného na paměť.
+   (ověří i SRI), proto potřebuje internet. PC a mobil běží naráz ve dvou záložkách;
+7. **chování v prohlížeči** (`scripts/browser/*.browser.js`) — hlavní chování rozcestníku a her ve
+   skutečném Chromu: co udělá klávesa nebo ťuknutí a co hráč uvidí. Test se píše přes
+   `browserTest` (otevře stránku a selže i na chybě v konzoli); Pong si čas a náhodu řídí sám,
+   u Party Survivors se čte stav scén.
 
-`npm run check:rychle` vynechá kontroly, které potřebují internet (4 a 6); hodí se během práce, před
+Kontroly v prohlížeči (6 a 7) běží po sobě a vedle nich se nepouští nic náročného na paměť. Celá
+sada má trvat zhruba do minuty (přání uživatele) — test, který by ji výrazně prodloužil, zkrátit.
+
+`npm run check:rychle` vynechá kontroly, které potřebují internet (4, 6 a 7); hodí se během práce, před
 commitem nestačí.
 
 **Knihovny nástrojů** a proč tu jsou: `typescript` a `@types/node` (kontrola typů; `@types/node`
@@ -107,7 +114,7 @@ přejde na novější, výjimku smazat.
 Po naklonování (jednou): `npm install` a `git config core.hooksPath .githooks` v kořeni repa.
 
 **Nová hra** musí mít záznam v `GAME_PAGES` ve `scripts/smoke.js` (jak ji spustit a chvíli
-hrát) — jinak kouřový test selže.
+hrát) — jinak kouřový test selže — a testy hlavního chování v `scripts/browser/<hra>.browser.js`.
 
 ### Hooky gitu
 
@@ -220,4 +227,5 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
 - `scripts/hook-lint.js`
 - `eslint.config.cjs`
 - `scripts/run-tests.js`, `scripts/audit.js`, `scripts/hook-stop.js`
-- `scripts/lib/` a `scripts/tests/` (všechny soubory)
+- `scripts/lib/`, `scripts/tests/` a `scripts/browser/` (všechny soubory)
+- `index.html`

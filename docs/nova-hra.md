@@ -49,8 +49,8 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
 1. Složka `games/<nazev>/`. Jednoduchá hra v jednom `index.html`; složitější smí mít podsložky
    a jiný název vstupního souboru.
 2. Implementovat hru podle zásad a kontraktu výše a normy v [`kod.md`](kod.md).
-3. Záznam hry do `GAME_PAGES` ve `scripts/smoke.js` (jak ji spustit a chvíli hrát); celá hra
-   projde revizí chyb (`high`) i čitelnosti podle [`kod.md`](kod.md).
+3. Záznam hry do `GAME_PAGES` ve `scripts/smoke.js` (jak ji spustit a chvíli hrát) a testy
+   hlavního chování do `scripts/browser/<hra>.browser.js`; celá hra projde revizí chyb (`high`) i čitelnosti podle [`kod.md`](kod.md).
 4. `games/<nazev>/README.md` a `games/<nazev>/CLAUDE.md` podle šablony níže.
 5. Rozcestník: položka `.menu-item` v `<nav>` v `index.html` + doplnit hru do `description`
    a `og:description` (viz [`rozcestnik.md`](rozcestnik.md)).

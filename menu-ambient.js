@@ -3,8 +3,8 @@
 // ------------------------------------------------------------
 // Tichý, nerušivý oldschool-arkádový ambient (tlumené „bzučení trafa") — NE hudba.
 // Syntetizováno přes WebAudio (žádný externí soubor), uzly běží trvale.
-// Při najetí myší / focusu na položku menu (.menu-item) se zvuk jemně zesílí
-// a „rozžhaví" (otevře se barva) — swell; po odjetí klesne zpět do klidu.
+// Při najetí myší nebo výběru klávesnicí na položce menu (.menu-item) se zvuk jemně
+// zesílí a „rozžhaví" (otevře se barva) — swell; po odjetí klesne zpět do klidu.
 //
 // Autoplay policy prohlížeče: zvuk se rozezní až po 1. uživatelském gestu.
 // Když je záložka skrytá nebo stránka odchází, kontext se uspí (nehučí na
@@ -22,8 +22,8 @@
   const MASTER_HOVER   = 0.05;    // hlasitost při swellu (najetí na položku menu)
   const FADE_IN_TAU    = 0.30;    // náběh po 1. gestu (~0,9 s z ticha do klidu)
   const SWELL_TAU      = 0.07;    // rychlost swellu (~0,2 s)
-  const VIS_TAU        = 0.15;    // ztišení při skrytí záložky — jen pojistka, kdyby se kontext
-                                  // neuspal (uspání zastaví čas kontextu, takže přechod neslyšíš)
+  const VIS_TAU        = 0.15;    // přechod při skrytí stránky a návratu na ni; při skrytí jen
+                                  // pojistka, kdyby se kontext neuspal (uspání zastaví jeho čas)
 
   const BUZZ_FREQ      = 100;     // Hz – základ „bzučení trafa" (harmonické 100/200/300…)
   const BUZZ_TYPE      = 'sawtooth'; // 'triangle' = měkčí
@@ -47,14 +47,18 @@
 
   // ---- Stav ----------------------------------------------------------------
   let ctx = null, master = null, buzzFilter = null, analyser = null;
-  let activeItemCount = 0;  // kolik položek menu je teď pod myší / ve focusu
+  let hoveredItem = null;   // položka menu pod myší
+  let focusedItem = null;   // položka menu vybraná klávesnicí
   let tabHidden = false;
   let started = false;
 
   // ---- Řízení hlasitosti a barvy -------------------------------------------
+  function isItemActive() {
+    return hoveredItem !== null || focusedItem !== null;
+  }
   function targetMasterGain() {
     if (tabHidden) return 0;
-    return activeItemCount > 0 ? MASTER_HOVER : MASTER_BASE;
+    return isItemActive() ? MASTER_HOVER : MASTER_BASE;
   }
   function applyMaster(tau) {
     if (master) master.gain.setTargetAtTime(targetMasterGain(), ctx.currentTime, tau);
@@ -62,7 +66,7 @@
   function applyCutoff(tau) {
     if (buzzFilter) {
       buzzFilter.frequency.setTargetAtTime(
-        activeItemCount > 0 ? BUZZ_CUT_HOVER : BUZZ_CUT_BASE, ctx.currentTime, tau);
+        isItemActive() ? BUZZ_CUT_HOVER : BUZZ_CUT_BASE, ctx.currentTime, tau);
     }
   }
   // Swell = hlasitost i barva se mění vždy spolu.
@@ -162,7 +166,8 @@
 
   // Posluchače ZÁMĚRNĚ neodebíráme: po startu každé další gesto probudí uspaný
   // kontext (např. když se po návratu z bfcache nepodaří probudit bez gesta).
-  const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
+  // Click, ne začátek dotyku: touchstart ani pointerdown prstem zvuk na mobilu nepovolí.
+  const GESTURES = ['click', 'keydown'];  // stejné v index.html (zavírání překryvu)
   function onGesture() {
     if (!started) start();
     else wakeCtx();
@@ -170,19 +175,32 @@
   GESTURES.forEach(function (ev) { window.addEventListener(ev, onGesture, true); });
 
   // ---- Swell na položkách menu (myš i klávesnice) ---------------------------
-  function onItemEnter() {
-    activeItemCount++;
+  function setHoveredItem(item) {
+    hoveredItem = item;
     applySwell(SWELL_TAU);
   }
-  function onItemLeave() {
-    activeItemCount = Math.max(0, activeItemCount - 1);
+  function setFocusedItem(item) {
+    focusedItem = item;
     applySwell(SWELL_TAU);
+  }
+  // Focus dostane položka i po kliknutí myší; zvuk má zesílit jen tehdy, když ji
+  // zvýrazní i vzhled (:focus-visible = výběr klávesnicí).
+  function findKeyboardFocusedItem() {
+    try {
+      return document.querySelector('.menu-item:focus-visible');
+    } catch (e) { return null; } // starší Safari :focus-visible nezná a položku ani nezvýrazní
   }
   document.querySelectorAll('.menu-item').forEach(function (item) {
-    item.addEventListener('mouseenter', onItemEnter);
-    item.addEventListener('mouseleave', onItemLeave);
-    item.addEventListener('focus', onItemEnter);  // klávesnice (Tab)
-    item.addEventListener('blur', onItemLeave);
+    // Prst se nepočítá, ten na položce „nestojí". Pointermove navíc k pointerenter: po návratu
+    // z bfcache se myš, která na položce zůstala, ohlásí jen pohybem.
+    function onMouseOver(e) {
+      if (e.pointerType !== 'touch' && hoveredItem !== item) setHoveredItem(item);
+    }
+    item.addEventListener('pointerenter', onMouseOver);
+    item.addEventListener('pointermove', onMouseOver);
+    item.addEventListener('pointerleave', function () { setHoveredItem(null); });
+    item.addEventListener('focus', function () { setFocusedItem(findKeyboardFocusedItem()); });
+    item.addEventListener('blur', function () { setFocusedItem(null); });
   });
 
   // ---- Události stránky (skrytí záložky, odchod, návrat) -------------------
@@ -205,11 +223,16 @@
 
   // Návrat na stránku (i obnova z bfcache po tlačítku Zpět / „do menu“) — skript se
   // nemusí spustit znovu a kontext bývá uspaný, tak ho tu probudíme bez dalšího gesta.
-  window.addEventListener('pageshow', function () {
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) {
+      // Stránka si pamatuje stav z odchodu, ale myš už může být jinde a její odjezd nikdo neohlásil.
+      hoveredItem = null;
+      focusedItem = findKeyboardFocusedItem();
+    }
     if (!started) return;
     tabHidden = document.hidden;
     wakeCtx();
-    applyMaster(VIS_TAU);
+    applySwell(VIS_TAU);
   });
 
   // ---- Diagnostika (jen pro ověření; v provozu se nevolá -> analyser nevznikne)

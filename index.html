@@ -261,18 +261,25 @@
 
   <script src="menu-ambient.js"></script>
   <script>
-    // Úvodní „attract" překryv: první gesto (klik/klávesa/dotyk) ho zhasne a
+    // ---- Úvodní „attract" překryv ----
+    // První gesto (klik/klávesa/ťuknutí) ho zhasne a
     // odkryje menu. Samotný zvuk spouští menu-ambient.js (jeho gesture-listener
     // na window) — tady jen uklidíme překryv a vrátíme menu do hry (sundáme inert).
+    // Zavírá až click, ne touchstart nebo pointerdown: kdyby překryv zmizel už
+    // s dotykem, dokončené ťuknutí by padlo na položku menu pod ním a rovnou otevřelo hru.
     (function () {
       const overlay = document.getElementById('enter-overlay');
       if (!overlay) return;
       const nav = document.querySelector('nav');
-      const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
-      let done = false;
-      function dismiss() {
-        if (done) return;
-        done = true;
+      const GESTURES = ['click', 'keydown'];  // stejné jako v menu-ambient.js
+      // Esc nebo samotný Shift prohlížeč za gesto neuzná a zvuk po nich nepovolí. Ptáme se,
+      // jestli stránka už nějaké platné gesto dostala — před zavřením překryvu ho mohla dát
+      // jen právě stisknutá klávesa. (Starší Safari to zjistit neumí, tam projde každá.)
+      function isKeyIgnoredByBrowser(e) {
+        return e.type === 'keydown' && navigator.userActivation && !navigator.userActivation.hasBeenActive;
+      }
+      function dismiss(e) {
+        if (isKeyIgnoredByBrowser(e)) return;
         GESTURES.forEach(function (ev) { window.removeEventListener(ev, dismiss, true); });
         if (nav) nav.removeAttribute('inert');
         overlay.classList.add('hidden');
@@ -283,12 +290,24 @@
       GESTURES.forEach(function (ev) { window.addEventListener(ev, dismiss, true); });
     })();
 
+    // ---- Značka pro návrat ze hry (from-hub) ----
     // Při odchodu do hry označ, že jdeme z rozcestníku — hra se pak umí vrátit
     // HISTORIÍ (přes bfcache), takže ambient zvuk menu po návratu zase naběhne sám.
     document.querySelectorAll('.menu-item').forEach(function (a) {
       a.addEventListener('click', function () {
         try { sessionStorage.setItem('from-hub', '1'); } catch (e) { /* soukromý režim */ }
       });
+    });
+    // Po návratu do rozcestníku značku smaž. Hra ji maže jen při návratu vlastním tlačítkem;
+    // po tlačítku Zpět v prohlížeči by zůstala a hra otevřená později odjinud by se vracela
+    // historií na cizí stránku.
+    function clearHubMark() {
+      try { sessionStorage.removeItem('from-hub'); } catch (e) { /* soukromý režim */ }
+    }
+    clearHubMark();
+    window.addEventListener('pageshow', function (e) {
+      // Jen obnova z paměti: při prvním načtení může pageshow přijít až po kliknutí na hru.
+      if (e.persisted) clearHubMark();
     });
   </script>
 </body>

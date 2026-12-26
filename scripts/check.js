@@ -31,6 +31,11 @@ function runNode(script, ...args) {
   return spawnSync(process.execPath, [script, ...args], { cwd: ROOT, stdio: 'inherit' }).status === 0;
 }
 
+function runBrowserTests() {
+  // Jeden proces pro všechny soubory, aby sdílely jeden Chrome (viz browser/browser-test.js).
+  return runNode('--test', '--test-isolation=none', ...listRepoFiles('*.browser.js'));
+}
+
 const CHECKS = [
   { name: 'lint', run: lint },
   { name: 'typy', run: () => runNode('node_modules/typescript/bin/tsc', '--project', 'tsconfig.json') },
@@ -38,6 +43,7 @@ const CHECKS = [
   { name: 'zranitelnosti knihoven', needsInternet: true, run: () => runNode('scripts/audit.js') },
   { name: 'shoda hrdinů hry a žebříčku', run: () => runNode('games/party-survivors/tools/check-heroes.js') },
   { name: 'kouřový test', needsInternet: true, run: () => runNode('scripts/smoke.js') },
+  { name: 'chování v prohlížeči', needsInternet: true, run: runBrowserTests },
 ];
 
 async function main() {
