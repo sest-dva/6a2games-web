@@ -55,7 +55,8 @@ pong/
 - Laditelné hodnoty (pálky, míček, krabice, AI) jsou pohromadě v bloku `Herní konstanty`.
 - Logika je rozdělená komentářovými oddíly `// ─── Název ───` (Audio, Vstupy, Přechody stavů,
   Fyzika míčku, Mystery boxy, Vykreslení, Hlavní smyčka, Mobil…). Stavový automat: `STATE`
-  (menu → ready → playing → gameover) a `menuPhase` (mode → difficulty → score / settings).
+  (menu → ready → playing → gameover) a `MENU_PHASE` (mode → difficulty → score / settings).
+  Efekty krabic jsou funkce v `BOX_EFFECTS`.
 - **Nová fotka:** soubor do `foto/win/` nebo `foto/lose/` **a** cesta do `WIN_PHOTO_PATHS` /
   `LOSE_PHOTO_PATHS` (velikost písmen v názvu musí sedět — server je rozlišuje).
 - **Nový hlasový klip:** soubor do `sounds/` **a** záznam do `BOX_SOUNDS` s hlasitostí `v`
@@ -64,8 +65,8 @@ pong/
 ## Gotchas
 
 - **Pojmenování pálek:** levá pálka je `player`, pravá `right`. Proti počítači hráč ovládá levou
-  pálku klávesami **`p2Up`/`p2Down`** (šipky) a `updatePlayer1()` je ve skutečnosti obsluha
-  kláves p2 — ve dvou ovládá p2 pravou pálku a `updatePlayer2()` levou přes `p1` klávesy.
+  pálku klávesami **`p2Up`/`p2Down`** (šipky, `movePaddleWithP2Keys()`); ve dvou hýbou klávesy p2
+  pravou pálkou a levou klávesy `p1` (`movePaddleWithP1Keys()`).
 - Šetření mobilních dat: krabice a hlasové klipy se načítají až při první hře (`loadBoxSounds`),
   z fotek každý zápas jen dvě, které se na konci můžou ukázat (`pickEndPhotos`). Chybějící fotka
   se skryje místo „rozbitého" obrázku.

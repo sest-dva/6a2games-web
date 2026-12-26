@@ -232,3 +232,4 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
 - `scripts/lib/`, `scripts/tests/` a `scripts/browser/` (všechny soubory)
 - `index.html`, `soukromi.html`, `stats.js` a `stats-server/` (všechny soubory)
 - `games/party-survivors/leaderboard-server/src/` a `tests/`
+- `games/pong/index.html`

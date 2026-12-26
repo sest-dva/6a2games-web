@@ -523,6 +523,13 @@
 
 <script src="../../stats.js"></script>
 <script>
+// ════════════════════════════════════════════════════════════════════════
+// 6&2 Pong — celá hra: menu, zápas proti počítači nebo ve dvou, mystery boxy, konečná
+// obrazovka s fotkami a dotykové ovládání. Kreslí do <canvas>, překryvy jsou HTML výš.
+// Pořadí oddílů: prvky stránky a fotky → konstanty a stav → zvuk → obrazovky (konec,
+// nastavení, menu) → vstupy → průběh zápasu (přechody, pálky, míček, krabice) → kreslení
+// → smyčka → mobil → start.
+// ════════════════════════════════════════════════════════════════════════
 (() => {
   const canvas    = document.getElementById('game');
   const ctx       = canvas.getContext('2d');
@@ -613,18 +620,9 @@
     'foto/lose/f9e631ce-d623-4d58-8425-f10c943ed4b7.jpg',
   ];
 
+  // ─── Pomocné funkce ───────────────────────────────────────────────────────
   function pickRandom(arr) {
     return arr[Math.floor(Math.random() * arr.length)];
-  }
-
-  // Šetření mobilních dat: nic z toho se nestahuje při otevření stránky. Krabice a hlasy až při
-  // první hře; z fotek jen ta jedna pro výhru a jedna pro prohru, které se na konci zápasu ukážou.
-  // Do konce zápasu se v klidu stáhnou a koncová obrazovka je má z cache.
-  const mysteryBoxImg = new Image();
-  let endPhotos = null; // { win, lose } vybrané pro právě hraný zápas
-  function pickEndPhotos() {
-    endPhotos = { win: pickRandom(WIN_PHOTO_PATHS), lose: pickRandom(LOSE_PHOTO_PATHS) };
-    [endPhotos.win, endPhotos.lose].forEach(src => { const img = new Image(); img.src = src; });
   }
 
   function formatKey(key) {
@@ -644,115 +642,30 @@
     return /^[1-9]$/.test(e.key) ? Number(e.key) : null;
   }
 
-  // ─── Konečná obrazovka ────────────────────────────────────────────────────
-  const END_SCREEN_DELAY_MS = 400; // po posledním gólu ještě chvíli vidět hřiště
-  let endScreenTimer = null;
-
-  function showEndScreen(p1Won) {
-    endScreenTimer = null;
-    [endPhoto, endPhotoLeft, endPhotoRight].forEach(img => { img.style.visibility = ''; }); // reset po případné chybě
-    if (gameMode === MODE.SOLO) {
-      if (p1Won) {
-        endTitle.innerHTML = 'VYHRÁL JSI – APPROVED BY 6&amp;2';
-        endPhoto.src = endPhotos.win;
-      } else {
-        endTitle.innerHTML = 'PROHRÁL JSI – SI K HOVNU';
-        endPhoto.src = endPhotos.lose;
-      }
-      endSingle.style.display = 'flex';
-      endMulti.style.display  = 'none';
-    } else {
-      if (p1Won) {
-        endTitleLeft.innerHTML  = 'Hráč 1 – approved by 6&amp;2';
-        endPhotoLeft.src        = endPhotos.win;
-        endTitleRight.innerHTML = 'Hráč 2 – si k hovnu';
-        endPhotoRight.src       = endPhotos.lose;
-      } else {
-        endTitleLeft.innerHTML  = 'Hráč 1 – si k hovnu';
-        endPhotoLeft.src        = endPhotos.lose;
-        endTitleRight.innerHTML = 'Hráč 2 – approved by 6&amp;2';
-        endPhotoRight.src       = endPhotos.win;
-      }
-      endSingle.style.display = 'none';
-      endMulti.style.display  = 'flex';
-    }
-    endRestart.textContent = 'MEZERNÍK = NOVÁ HRA  ·  ESC = MENU';
-    overlay.classList.add('visible');
-  }
-  // Ruší i obrazovku, která se teprve chystá — jinak by po rychlém Esc vyskočila přes menu.
-  function hideEndScreen() {
-    clearTimeout(endScreenTimer);
-    endScreenTimer = null;
-    overlay.classList.remove('visible');
-    endPhoto.src      = '';
-    endPhotoLeft.src  = '';
-    endPhotoRight.src = '';
-  }
-
-  // ─── Nastavení ovládání ───────────────────────────────────────────────────
-  function updateSettingsBtns() {
-    settingsBtns.forEach(btn => {
-      btn.textContent = formatKey(bindings[btn.dataset.binding]);
-      btn.classList.remove('listening');
-    });
-  }
-
-  function showSettings() {
-    listeningFor = null;
-    updateSettingsBtns();
-    settingsStatus.textContent = 'Klikni na tlačítko a stiskni novou klávesu';
-    settingsOverlay.classList.add('visible');
-    menuPhase = 'settings';
-    updateHint();
-  }
-
-  function hideSettings() {
-    listeningFor = null;
-    settingsOverlay.classList.remove('visible');
-    menuPhase = 'mode';
-    updateHint();
-  }
-
-  settingsBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (listeningFor) updateSettingsBtns();
-      listeningFor = btn.dataset.binding;
-      btn.classList.add('listening');
-      btn.textContent = '...';
-      settingsStatus.textContent = 'Stiskni novou klávesu · ESC = zrušit';
-    });
-  });
-
   // ─── Herní konstanty ──────────────────────────────────────────────────────
   const PADDLE_W      = 12;
   const PADDLE_H      = 80;
   const PADDLE_MARGIN = 20;
+  const PADDLE_MIN_H  = 20;                  // nejmenší pálka po MENŠÍ PLOŠINĚ
+  const PADDLE_MAX_H  = Math.round(H * 0.7); // největší pálka po VĚTŠÍ PLOŠINĚ
   const BALL_SIZE     = 12;
 
   const PLAYER_SPEED = 7;
 
+  // Obtížnosti počítače v pořadí voleb menu (1, 2, 3)
+  const DIFFICULTIES = ['easy', 'medium', 'hard'];
   const AI_CONFIGS = {
-    easy:   { speed: 3.0, deadzone: 22, noise: 62 },
-    medium: { speed: 4.6, deadzone: 8,  noise: 28 },
-    hard:   { speed: 5.8, deadzone: 3,  noise: 8  },
+    easy:   { label: 'Easy',   speed: 3.0, deadzone: 22, noise: 62 },
+    medium: { label: 'Medium', speed: 4.6, deadzone: 8,  noise: 28 },
+    hard:   { label: 'Hard',   speed: 5.8, deadzone: 3,  noise: 8  },
   };
-  let aiSpeed      = AI_CONFIGS.medium.speed;
-  let aiDeadzone   = AI_CONFIGS.medium.deadzone;
-  let aiNoiseRange = AI_CONFIGS.medium.noise;
-  let aiDifficulty = 'medium';
-
-  function setDifficulty(level) {
-    aiDifficulty = level;
-    const cfg = AI_CONFIGS[level];
-    aiSpeed      = cfg.speed;
-    aiDeadzone   = cfg.deadzone;
-    aiNoiseRange = cfg.noise;
-  }
 
   const BALL_START_SPEED = 3.9;
   const BALL_SPEED_INC   = 0.35;
   const BALL_MAX_SPEED   = 11;
   const MAX_BOUNCE_ANGLE = Math.PI / 3;
+  const SERVE_MAX_ANGLE  = Math.PI / 4;
+  const MAX_BALLS        = 3; // víc míčků ROZDVOJENÍ nepřidá
 
   const BOX_SIZE           = 50;
   const BOX_MAX            = 2;
@@ -760,23 +673,52 @@
   const BOX_SPAWN_INTERVAL = 3000;
   const BOX_LIFESPAN       = 9000;
   const BOX_BLINK_AT       = 2500;
+  const BOX_SPAWN_ATTEMPTS = 12;  // tolikrát se hledá volné místo, pak se krabice vynechá
+  const BOX_MARGIN_X       = 120; // krabice nevzniká u pálek
+  const BOX_MARGIN_Y       = 20;
+  const BOX_MIN_GAP        = 40;  // nejmenší mezera mezi krabicemi
+
+  // Efekty mystery boxů
+  const SPEEDUP_FACTOR     = 1.15;
+  const REVERSE_FACTOR     = 0.7;
+  const SPLIT_SPEED_FACTOR = 0.25; // druhý míček vyráží pomalu
+  const SPLIT_MAX_ANGLE    = Math.PI * 0.3;
+  const GROW_FACTOR        = 1.5;
+  const GROW_DURATION_MS   = 20000;
+  const SHRINK_FACTOR      = 0.7;
+  const SHRINK_DURATION_MS = 10000;
+
+  // Plovoucí nápis efektu; délky ve snímcích
+  const TEXT_EFFECT_FRAMES = 100;
+  const TEXT_FADE_FRAMES   = 25;
+  const TEXT_RISE_PX       = 55;
+
+  const END_SCREEN_DELAY_MS = 400; // po posledním gólu ještě chvíli vidět hřiště
 
   // ─── Ovládání ─────────────────────────────────────────────────────────────
-  const bindings = { p1Up: 'w', p1Down: 's', p2Up: 'ArrowUp', p2Down: 'ArrowDown' };
-  let listeningFor = null;
+  // p1 = levá pálka ve dvou; p2 = pravá pálka ve dvou, proti počítači levá (README, Gotchas).
+  const bindings     = { p1Up: 'w', p1Down: 's', p2Up: 'ArrowUp', p2Down: 'ArrowDown' };
+  const MOVE_ACTIONS = ['p1Up', 'p1Down', 'p2Up', 'p2Down'];
+  const keys         = { p1Up: false, p1Down: false, p2Up: false, p2Down: false };
+  const BLOCKED_BINDING_KEYS = ['Escape', ' ', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'];
+  const SETTINGS_IDLE_TEXT   = 'Klikni na tlačítko a stiskni novou klávesu';
+  let listeningFor = null; // akce, které Nastavení právě přiřazuje klávesu
 
-  // ─── Režim hry ────────────────────────────────────────────────────────────
-  const MODE = { SOLO: 'solo', MULTI: 'multi' };
-  let gameMode  = MODE.SOLO;
-  let menuPhase = 'mode'; // 'mode' | 'difficulty' | 'score' | 'settings'
-  let winScore  = 1;
+  // ─── Režim hry a menu ─────────────────────────────────────────────────────
+  const MODE       = { SOLO: 'solo', MULTI: 'multi' };
+  const MENU_PHASE = { MODE: 'mode', DIFFICULTY: 'difficulty', SCORE: 'score', SETTINGS: 'settings' };
+  let gameMode     = MODE.SOLO;
+  let menuPhase    = MENU_PHASE.MODE;
+  let aiDifficulty = 'medium';
+  let winScore     = 1;
 
   // ─── Stav hry ─────────────────────────────────────────────────────────────
   const STATE = { MENU: 'menu', READY: 'ready', PLAYING: 'playing', GAMEOVER: 'gameover' };
   let state = STATE.MENU;
 
-  const player = { x: PADDLE_MARGIN,               y: H / 2 - PADDLE_H / 2, h: PADDLE_H, growExpiry: null, score: 0 };
-  const right  = { x: W - PADDLE_MARGIN - PADDLE_W, y: H / 2 - PADDLE_H / 2, h: PADDLE_H, growExpiry: null, score: 0 };
+  // sizeEffectExpiry: kdy pálka po VĚTŠÍ / MENŠÍ PLOŠINĚ získá zpět běžnou výšku
+  const player = { x: PADDLE_MARGIN,               y: H / 2 - PADDLE_H / 2, h: PADDLE_H, sizeEffectExpiry: null, score: 0 };
+  const right  = { x: W - PADDLE_MARGIN - PADDLE_W, y: H / 2 - PADDLE_H / 2, h: PADDLE_H, sizeEffectExpiry: null, score: 0 };
 
   let balls        = [];
   let boxes        = [];
@@ -784,29 +726,48 @@
   let aiTargetNoise    = 0;
   let lastBoxSpawnTime = 0;
   let pointStartTime   = 0;
-  let lastWinner       = null;
-  let lastHitBy        = null; // 'player' | 'right'
-  let pendingDirX      = 1;   // směr příštího servu (-1 vlevo, +1 vpravo)
+  let lastHitBy        = null; // 'player' | 'right' — čí pálku míček trefil naposled
+  let pendingDirX      = 1;    // směr příštího servu (-1 vlevo, +1 vpravo)
   let lastBoxEffect    = null; // název posledního efektu z mystery boxu
+  let endScreenTimer   = null; // konečná obrazovka, která se teprve ukáže
 
-  const keys = { p1Up: false, p1Down: false, p2Up: false, p2Down: false };
-
-  function makeBall(x, y, vx, vy, speed, isExtra = false) {
-    return { x, y, vx, vy, speed, isExtra };
+  function makeBall(x, y, vx, vy, speed) {
+    return { x, y, vx, vy, speed };
   }
   function initBall() {
     balls = [makeBall(W / 2 - BALL_SIZE / 2, H / 2 - BALL_SIZE / 2, 0, 0, BALL_START_SPEED)];
   }
 
+  function clampPaddleY(paddle) {
+    paddle.y = Math.max(0, Math.min(H - paddle.h, paddle.y));
+  }
+
+  // ─── Šetření dat: soubory až při hře ──────────────────────────────────────
+  // Nic z toho se nestahuje při otevření stránky. Krabice a hlasy až při první hře; z fotek
+  // jen ta jedna pro výhru a jedna pro prohru, které se na konci zápasu můžou ukázat. Do konce
+  // zápasu se v klidu stáhnou a konečná obrazovka je má z cache.
+  const mysteryBoxImg = new Image();
+  let endPhotos = null; // { win, lose } vybrané pro právě hraný zápas
+
+  function pickEndPhotos() {
+    endPhotos = { win: pickRandom(WIN_PHOTO_PATHS), lose: pickRandom(LOSE_PHOTO_PATHS) };
+    [endPhotos.win, endPhotos.lose].forEach(src => { const img = new Image(); img.src = src; });
+  }
+  function loadMatchFiles() {
+    if (!mysteryBoxImg.src) mysteryBoxImg.src = 'foto/mystery_box.png';
+    loadBoxSounds();
+    pickEndPhotos();
+  }
+
   // ─── Hint pod plátnem ─────────────────────────────────────────────────────
   function updateHint() {
-    if (state === STATE.MENU && menuPhase === 'mode') {
+    if (state === STATE.MENU && menuPhase === MENU_PHASE.MODE) {
       hintEl.textContent = '[ 1 ] Proti počítači   [ 2 ] Multiplayer   [ 3 ] Nastavení';
-    } else if (state === STATE.MENU && menuPhase === 'difficulty') {
-      hintEl.textContent = '[ 1 ] Easy   [ 2 ] Medium   [ 3 ] Hard';
-    } else if (state === STATE.MENU && menuPhase === 'score') {
+    } else if (state === STATE.MENU && menuPhase === MENU_PHASE.DIFFICULTY) {
+      hintEl.textContent = DIFFICULTIES.map((level, i) => `[ ${i + 1} ] ${AI_CONFIGS[level].label}`).join('   ');
+    } else if (state === STATE.MENU && menuPhase === MENU_PHASE.SCORE) {
       hintEl.textContent = 'Stiskni číslo 1–9 pro výběr počtu výherních bodů';
-    } else if (state === STATE.MENU && menuPhase === 'settings') {
+    } else if (state === STATE.MENU && menuPhase === MENU_PHASE.SETTINGS) {
       hintEl.textContent = 'Klikni na klávesu pro změnu · ESC = zpět';
     } else if (gameMode === MODE.SOLO) {
       hintEl.textContent = `${formatKey(bindings.p2Up)} / ${formatKey(bindings.p2Down)}  ·  MEZERNÍK pro start  ·  ESC = menu`;
@@ -868,7 +829,7 @@
     { f: 'human rights.mp3',                v: 0.28 }, // mean -14.8 dB (0 dBFS!)
     { f: 'KillBill.mp3',                    v: 1.00 }, // mean -25.9 dB
   ];
-  let boxSounds = []; // načtou se až při první hře (šetření dat, viz pickEndPhotos)
+  let boxSounds = []; // načtou se až při první hře (viz Šetření dat)
   function loadBoxSounds() {
     if (boxSounds.length) return;
     boxSounds = BOX_SOUNDS.map(s => {
@@ -891,87 +852,187 @@
     a.play().catch(() => {});
   }
 
-  // ─── Vstupy ───────────────────────────────────────────────────────────────
-  const BLOCKED_BINDING_KEYS = ['Escape', ' ', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'];
+  // ─── Konečná obrazovka ────────────────────────────────────────────────────
+  // leftWon: vyhrála levá pálka (proti počítači je to hráč)
+  function showEndScreen(leftWon) {
+    endScreenTimer = null;
+    [endPhoto, endPhotoLeft, endPhotoRight].forEach(img => { img.style.visibility = ''; }); // reset po případné chybě
+    if (gameMode === MODE.SOLO) {
+      endTitle.textContent = leftWon ? 'VYHRÁL JSI – APPROVED BY 6&2' : 'PROHRÁL JSI – SI K HOVNU';
+      endPhoto.src         = leftWon ? endPhotos.win : endPhotos.lose;
+      endSingle.style.display = 'flex';
+      endMulti.style.display  = 'none';
+    } else {
+      const winnerText = 'approved by 6&2';
+      const loserText  = 'si k hovnu';
+      endTitleLeft.textContent  = 'Hráč 1 – ' + (leftWon ? winnerText : loserText);
+      endPhotoLeft.src          = leftWon ? endPhotos.win : endPhotos.lose;
+      endTitleRight.textContent = 'Hráč 2 – ' + (leftWon ? loserText : winnerText);
+      endPhotoRight.src         = leftWon ? endPhotos.lose : endPhotos.win;
+      endSingle.style.display = 'none';
+      endMulti.style.display  = 'flex';
+    }
+    endRestart.textContent = 'MEZERNÍK = NOVÁ HRA  ·  ESC = MENU';
+    overlay.classList.add('visible');
+  }
+  // Ruší i obrazovku, která se teprve chystá — jinak by po rychlém Esc vyskočila přes menu.
+  function hideEndScreen() {
+    clearTimeout(endScreenTimer);
+    endScreenTimer = null;
+    overlay.classList.remove('visible');
+    endPhoto.src      = '';
+    endPhotoLeft.src  = '';
+    endPhotoRight.src = '';
+  }
+
+  // ─── Nastavení ovládání ───────────────────────────────────────────────────
+  function updateSettingsBtns() {
+    settingsBtns.forEach(btn => {
+      btn.textContent = formatKey(bindings[btn.dataset.binding]);
+      btn.classList.remove('listening');
+    });
+  }
+
+  function stopListening() {
+    listeningFor = null;
+    updateSettingsBtns();
+    settingsStatus.textContent = SETTINGS_IDLE_TEXT;
+  }
+
+  function showSettings() {
+    stopListening();
+    settingsOverlay.classList.add('visible');
+    menuPhase = MENU_PHASE.SETTINGS;
+    updateHint();
+  }
+
+  function hideSettings() {
+    stopListening();
+    settingsOverlay.classList.remove('visible');
+    menuPhase = MENU_PHASE.MODE;
+    updateHint();
+  }
+
+  settingsBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (listeningFor) updateSettingsBtns();
+      listeningFor = btn.dataset.binding;
+      btn.classList.add('listening');
+      btn.textContent = '...';
+      settingsStatus.textContent = 'Stiskni novou klávesu · ESC = zrušit';
+    });
+  });
+
+  // ─── Menu a návrat na rozcestník (klávesnice i dotyk) ─────────────────────
+  function chooseSolo()  { gameMode = MODE.SOLO;  menuPhase = MENU_PHASE.DIFFICULTY; updateHint(); }
+  function chooseMulti() { gameMode = MODE.MULTI; menuPhase = MENU_PHASE.SCORE;      updateHint(); }
+  function chooseDifficulty(level) { aiDifficulty = level; menuPhase = MENU_PHASE.SCORE; updateHint(); }
+  function chooseScore(n) { winScore = n; startNewMatch(); }
+
+  // Návrat na rozcestník webu. Přišli-li jsme sem z menu (rozcestník při odchodu do
+  // hry uloží značku do sessionStorage), vrátíme se HISTORIÍ → prohlížeč rozcestník
+  // obnoví z bfcache a jeho ambient zvuk zase naběhne sám. (Čerstvé načtení by kvůli
+  // autoplay pravidlu prohlížeče hrálo až po gestu.) Jinak (přímé otevření hry)
+  // přejdeme klasicky na index.html.
+  function cameFromHub() {
+    try { return sessionStorage.getItem('from-hub') === '1' && history.length > 1; }
+    catch (err) { return false; }
+  }
+  function goToHub(e) {
+    if (cameFromHub()) {
+      try { sessionStorage.removeItem('from-hub'); } catch (err) { /* noop */ }
+      if (e) e.preventDefault();
+      history.back();
+    } else if (!e) {
+      window.location.href = '../../index.html';
+    }
+    // s kliknutím a ne-z-menu necháme proběhnout výchozí <a href>
+  }
+  document.getElementById('back-to-menu').addEventListener('click', goToHub);
+
+  function menuBack() {
+    if (menuPhase === MENU_PHASE.SETTINGS) { hideSettings(); return; }
+    if      (menuPhase === MENU_PHASE.SCORE)      menuPhase = (gameMode === MODE.SOLO) ? MENU_PHASE.DIFFICULTY : MENU_PHASE.MODE;
+    else if (menuPhase === MENU_PHASE.DIFFICULTY) menuPhase = MENU_PHASE.MODE;
+    else { goToHub(); return; }
+    updateHint();
+  }
+
+  // ─── Vstupy z klávesnice ──────────────────────────────────────────────────
+  function setMoveKeys(e, isDown) {
+    MOVE_ACTIONS.forEach(action => {
+      if (!keyMatches(e.key, bindings[action])) return;
+      keys[action] = isDown;
+      if (isDown) e.preventDefault();
+    });
+  }
+
+  // Nastavení čeká na novou klávesu: Esc zruší, zakázané klávesy se přeskočí.
+  function captureBinding(e) {
+    if (e.key === 'Escape') {
+      stopListening();
+    } else if (!BLOCKED_BINDING_KEYS.includes(e.key)) {
+      bindings[listeningFor] = e.key;
+      stopListening();
+      updateHint();
+    }
+    e.preventDefault();
+  }
+
+  function handleEscape(e) {
+    ensureAudio();
+    if (menuPhase === MENU_PHASE.SETTINGS) hideSettings();
+    else goToMenu();
+    e.preventDefault();
+  }
+
+  function handleSpace(e) {
+    e.preventDefault();
+    if (e.repeat) return; // opakování drženého mezerníku by po odvetě hned podalo míček
+    ensureAudio();
+    if (state === STATE.READY) {
+      startPoint();
+    } else if (state === STATE.GAMEOVER && overlay.classList.contains('visible')) {
+      // Odveta se stejným nastavením, jako dotykové tlačítko „Nová hra". Až když je obrazovka
+      // vidět: mezerník těsně po gólu by ji jinak přeskočil.
+      hideEndScreen();
+      startNewMatch();
+    }
+  }
+
+  function handleMenuDigit(e) {
+    ensureAudio();
+    const digit = menuDigit(e);
+    if (menuPhase === MENU_PHASE.MODE) {
+      if (digit === 1) chooseSolo();
+      else if (digit === 2) chooseMulti();
+      else if (digit === 3) showSettings();
+    } else if (menuPhase === MENU_PHASE.DIFFICULTY) {
+      const level = DIFFICULTIES[digit - 1];
+      if (level) chooseDifficulty(level);
+    } else if (menuPhase === MENU_PHASE.SCORE) {
+      if (digit) chooseScore(digit);
+    }
+  }
 
   document.addEventListener('keydown', e => {
-    // Zachycení klávesy pro nastavení (nejvyšší priorita)
-    if (listeningFor) {
-      if (e.key === 'Escape') {
-        updateSettingsBtns();
-        listeningFor = null;
-        settingsStatus.textContent = 'Klikni na tlačítko a stiskni novou klávesu';
-      } else if (!BLOCKED_BINDING_KEYS.includes(e.key)) {
-        bindings[listeningFor] = e.key;
-        updateSettingsBtns();
-        listeningFor = null;
-        settingsStatus.textContent = 'Klikni na tlačítko a stiskni novou klávesu';
-        updateHint();
-      }
-      e.preventDefault();
-      return;
-    }
-
-    if (keyMatches(e.key, bindings.p1Up))   { keys.p1Up   = true; e.preventDefault(); }
-    if (keyMatches(e.key, bindings.p1Down)) { keys.p1Down = true; e.preventDefault(); }
-    if (keyMatches(e.key, bindings.p2Up))   { keys.p2Up   = true; e.preventDefault(); }
-    if (keyMatches(e.key, bindings.p2Down)) { keys.p2Down = true; e.preventDefault(); }
-
-    if (e.key === 'Escape') {
-      ensureAudio();
-      if (menuPhase === 'settings') { hideSettings(); e.preventDefault(); return; }
-      if (state === STATE.GAMEOVER) hideEndScreen();
-      goToMenu();
-      e.preventDefault();
-    }
-
-    // Opakování drženého mezerníku se nepočítá: po odvetě by hned podalo míček.
-    if ((e.key === ' ' || e.code === 'Space') && e.repeat) e.preventDefault();
-    else if (e.key === ' ' || e.code === 'Space') {
-      ensureAudio();
-      if (state === STATE.READY) {
-        startPoint();
-      } else if (state === STATE.GAMEOVER && overlay.classList.contains('visible')) {
-        // Odveta se stejným nastavením, jako dotykové tlačítko „Nová hra". Až když je obrazovka
-        // vidět: mezerník těsně po gólu by ji jinak přeskočil.
-        hideEndScreen();
-        startNewMatch();
-      }
-      e.preventDefault();
-    }
-
-    if (state === STATE.MENU) {
-      ensureAudio();
-      const digit = menuDigit(e);
-      if (menuPhase === 'mode') {
-        if (digit === 1) chooseSolo();
-        if (digit === 2) chooseMulti();
-        if (digit === 3) showSettings();
-      } else if (menuPhase === 'difficulty') {
-        if (digit === 1) chooseDifficulty('easy');
-        if (digit === 2) chooseDifficulty('medium');
-        if (digit === 3) chooseDifficulty('hard');
-      } else if (menuPhase === 'score') {
-        if (digit) chooseScore(digit);
-      }
-    }
+    if (listeningFor) { captureBinding(e); return; } // přednost před vším ostatním
+    setMoveKeys(e, true);
+    if (e.key === 'Escape') handleEscape(e);
+    if (e.key === ' ' || e.code === 'Space') handleSpace(e);
+    if (state === STATE.MENU) handleMenuDigit(e);
   });
-  document.addEventListener('keyup', e => {
-    if (keyMatches(e.key, bindings.p1Up))   keys.p1Up   = false;
-    if (keyMatches(e.key, bindings.p1Down)) keys.p1Down = false;
-    if (keyMatches(e.key, bindings.p2Up))   keys.p2Up   = false;
-    if (keyMatches(e.key, bindings.p2Down)) keys.p2Down = false;
-  });
+  document.addEventListener('keyup', e => setMoveKeys(e, false));
 
   // ─── Přechody stavů ───────────────────────────────────────────────────────
   function goToMenu() {
     if (window.SiteStats) SiteStats.recordPlayEnd(false);
+    hideEndScreen();
     player.score = 0;
     right.score  = 0;
-    lastWinner   = null;
     boxes        = [];
     textEffects  = [];
-    menuPhase    = 'mode';
+    menuPhase    = MENU_PHASE.MODE;
     initBall();
     state = STATE.MENU;
     updateHint();
@@ -979,19 +1040,16 @@
 
   function startNewMatch() {
     if (window.SiteStats) SiteStats.recordPlayStart(); // měření návštěvnosti (docs/mereni.md)
-    if (!mysteryBoxImg.src) mysteryBoxImg.src = 'foto/mystery_box.png';
-    loadBoxSounds();
-    pickEndPhotos();
+    loadMatchFiles();
     player.score = 0;
     right.score  = 0;
-    player.h          = PADDLE_H;
-    right.h           = PADDLE_H;
-    player.growExpiry = null;
-    right.growExpiry  = null;
-    lastWinner        = null;
-    lastHitBy         = null;
-    boxes        = [];
-    textEffects  = [];
+    player.h                = PADDLE_H;
+    right.h                 = PADDLE_H;
+    player.sizeEffectExpiry = null;
+    right.sizeEffectExpiry  = null;
+    lastHitBy     = null;
+    boxes         = [];
+    textEffects   = [];
     pendingDirX   = Math.random() < 0.5 ? -1 : 1;
     lastBoxEffect = null;
     initBall();
@@ -1005,60 +1063,78 @@
     pointStartTime   = now;
     lastBoxSpawnTime = now;
 
-    const dirX = pendingDirX;
-    const angle = (Math.random() * 0.5 - 0.25) * Math.PI;
-    const b = balls[0];
-    b.speed = BALL_START_SPEED;
-    b.vx    = Math.cos(angle) * BALL_START_SPEED * dirX;
-    b.vy    = Math.sin(angle) * BALL_START_SPEED;
-    b.x     = W / 2 - BALL_SIZE / 2;
-    b.y     = H / 2 - BALL_SIZE / 2;
+    const angle = (Math.random() * 2 - 1) * SERVE_MAX_ANGLE;
+    const ball = balls[0];
+    ball.speed = BALL_START_SPEED;
+    ball.vx    = Math.cos(angle) * BALL_START_SPEED * pendingDirX;
+    ball.vy    = Math.sin(angle) * BALL_START_SPEED;
+    ball.x     = W / 2 - BALL_SIZE / 2;
+    ball.y     = H / 2 - BALL_SIZE / 2;
 
-    aiTargetNoise = (Math.random() * 2 - 1) * aiNoiseRange;
+    rollAiNoise();
     state = STATE.PLAYING;
   }
 
-  // ─── Pohyb plošinek ───────────────────────────────────────────────────────
-  function updatePlayer1() {
-    // SOLO: p2 klávesy = levá plošinka; MULTI: p2 klávesy = pravá plošinka
+  function onPointEnd() {
+    soundScore();
+    boxes       = [];
+    textEffects = [];
+    initBall();
+    if (player.score >= winScore || right.score >= winScore) {
+      state = STATE.GAMEOVER;
+      if (window.SiteStats) SiteStats.recordPlayEnd(true);
+      const leftWon = player.score > right.score;
+      endScreenTimer = setTimeout(() => showEndScreen(leftWon), END_SCREEN_DELAY_MS);
+    } else {
+      state = STATE.READY;
+    }
+  }
+
+  // ─── Pohyb pálek ──────────────────────────────────────────────────────────
+  // Klávesy p2 hýbou proti počítači levou pálkou, ve dvou pravou.
+  function movePaddleWithP2Keys() {
     const paddle = gameMode === MODE.MULTI ? right : player;
     if (keys.p2Up)   paddle.y -= PLAYER_SPEED;
     if (keys.p2Down) paddle.y += PLAYER_SPEED;
-    paddle.y = Math.max(0, Math.min(H - paddle.h, paddle.y));
+    clampPaddleY(paddle);
   }
 
-  function updatePlayer2() {
-    // p1 klávesy = vždy levá plošinka v MULTI
+  // Klávesy p1 hýbou levou pálkou; používají se jen ve dvou.
+  function movePaddleWithP1Keys() {
     if (keys.p1Up)   player.y -= PLAYER_SPEED;
     if (keys.p1Down) player.y += PLAYER_SPEED;
-    player.y = Math.max(0, Math.min(H - player.h, player.y));
+    clampPaddleY(player);
   }
 
+  // Odchylka, o kterou počítač mine střed míčku; losuje se znovu při každém odrazu.
+  function rollAiNoise() {
+    aiTargetNoise = (Math.random() * 2 - 1) * AI_CONFIGS[aiDifficulty].noise;
+  }
+
+  // Počítač míří na míček, který k němu doletí nejdřív. Když k němu žádný neletí, sleduje
+  // míček nejblíž své straně.
   function updateAI() {
-    let target   = null;
-    let bestTime = Infinity;
-    balls.forEach(b => {
-      if (b.vx > 0) {
-        const dist = Math.max(0, right.x - (b.x + BALL_SIZE));
-        const t    = dist / b.vx;
-        if (t < bestTime) { bestTime = t; target = b; }
-      }
+    let targetBall    = null;
+    let soonestFrames = Infinity;
+    balls.forEach(ball => {
+      if (ball.vx <= 0) return;
+      const framesToReach = Math.max(0, right.x - (ball.x + BALL_SIZE)) / ball.vx;
+      if (framesToReach < soonestFrames) { soonestFrames = framesToReach; targetBall = ball; }
     });
-    if (!target && balls.length > 0) {
-      target = balls.reduce((a, b) =>
+    if (!targetBall && balls.length > 0) {
+      targetBall = balls.reduce((a, b) =>
         Math.abs(a.x - right.x) < Math.abs(b.x - right.x) ? a : b
       );
     }
-    if (!target) return;
+    if (!targetBall) return;
 
-    const ballCenter   = target.y + BALL_SIZE / 2;
-    const tgt          = ballCenter + aiTargetNoise;
-    const paddleCenter = right.y + right.h / 2;
-    const diff         = tgt - paddleCenter;
-    if (Math.abs(diff) > aiDeadzone) {
-      right.y += Math.sign(diff) * Math.min(aiSpeed, Math.abs(diff));
+    const ai   = AI_CONFIGS[aiDifficulty];
+    const aimY = targetBall.y + BALL_SIZE / 2 + aiTargetNoise;
+    const diff = aimY - (right.y + right.h / 2);
+    if (Math.abs(diff) > ai.deadzone) {
+      right.y += Math.sign(diff) * Math.min(ai.speed, Math.abs(diff));
     }
-    right.y = Math.max(0, Math.min(H - right.h, right.y));
+    clampPaddleY(right);
   }
 
   // ─── Fyzika míčku ─────────────────────────────────────────────────────────
@@ -1081,8 +1157,8 @@
     if (isLeft) ball.x = paddle.x + PADDLE_W;
     else        ball.x = paddle.x - BALL_SIZE;
 
-    lastHitBy     = isLeft ? 'player' : 'right';
-    aiTargetNoise = (Math.random() * 2 - 1) * aiNoiseRange;
+    lastHitBy = isLeft ? 'player' : 'right';
+    rollAiNoise();
     soundPaddle();
   }
 
@@ -1090,30 +1166,28 @@
     let pointEnded = false;
 
     for (let i = balls.length - 1; i >= 0; i--) {
-      const b = balls[i];
-      b.x += b.vx;
-      b.y += b.vy;
+      const ball = balls[i];
+      ball.x += ball.vx;
+      ball.y += ball.vy;
 
-      if (b.y <= 0) {
-        b.y = 0; b.vy = -b.vy; soundWall();
-      } else if (b.y + BALL_SIZE >= H) {
-        b.y = H - BALL_SIZE; b.vy = -b.vy; soundWall();
+      if (ball.y <= 0) {
+        ball.y = 0; ball.vy = -ball.vy; soundWall();
+      } else if (ball.y + BALL_SIZE >= H) {
+        ball.y = H - BALL_SIZE; ball.vy = -ball.vy; soundWall();
       }
 
-      if (b.vx < 0 && rectsOverlap(b.x, b.y, BALL_SIZE, BALL_SIZE, player.x, player.y, PADDLE_W, player.h)) {
-        bounceOffPaddle(b, player, true);
-      } else if (b.vx > 0 && rectsOverlap(b.x, b.y, BALL_SIZE, BALL_SIZE, right.x, right.y, PADDLE_W, right.h)) {
-        bounceOffPaddle(b, right, false);
+      if (ball.vx < 0 && rectsOverlap(ball.x, ball.y, BALL_SIZE, BALL_SIZE, player.x, player.y, PADDLE_W, player.h)) {
+        bounceOffPaddle(ball, player, true);
+      } else if (ball.vx > 0 && rectsOverlap(ball.x, ball.y, BALL_SIZE, BALL_SIZE, right.x, right.y, PADDLE_W, right.h)) {
+        bounceOffPaddle(ball, right, false);
       }
 
-      if (!pointEnded) {
-        if (b.x + BALL_SIZE < 0) {
-          lastWinner = 'ai'; right.score++;  pointEnded = true;
-        } else if (b.x > W) {
-          lastWinner = 'player'; player.score++; pointEnded = true;
-        }
-      } else if (b.x + BALL_SIZE < 0 || b.x > W) {
-        balls.splice(i, 1);
+      // Bod končí prvním míčkem venku; míček servíruje ten, kdo bod získal.
+      if (pointEnded) continue;
+      if (ball.x + BALL_SIZE < 0) {
+        right.score++;  pendingDirX = -1; pointEnded = true;
+      } else if (ball.x > W) {
+        player.score++; pendingDirX = 1;  pointEnded = true;
       }
     }
 
@@ -1126,11 +1200,11 @@
     if (now - pointStartTime   < BOX_FIRST_DELAY)    return;
     if (now - lastBoxSpawnTime < BOX_SPAWN_INTERVAL) return;
 
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const x = 120 + Math.random() * (W - 240 - BOX_SIZE);
-      const y = 20  + Math.random() * (H - BOX_SIZE - 40);
+    for (let attempt = 0; attempt < BOX_SPAWN_ATTEMPTS; attempt++) {
+      const x = BOX_MARGIN_X + Math.random() * (W - 2 * BOX_MARGIN_X - BOX_SIZE);
+      const y = BOX_MARGIN_Y + Math.random() * (H - BOX_SIZE - 2 * BOX_MARGIN_Y);
       const overlaps = boxes.some(b =>
-        Math.abs(b.x - x) < BOX_SIZE + 40 && Math.abs(b.y - y) < BOX_SIZE + 40
+        Math.abs(b.x - x) < BOX_SIZE + BOX_MIN_GAP && Math.abs(b.y - y) < BOX_SIZE + BOX_MIN_GAP
       );
       if (!overlaps) {
         boxes.push({ x, y, img: mysteryBoxImg, spawnTime: now });
@@ -1141,161 +1215,138 @@
   }
 
   function removeExpiredBoxes(now) {
-    // Solid boxy expirací nepodléhají — zmizí s koncem bodu
+    // PEVNÁ ZEĎ expirací nepodléhá — zmizí s koncem bodu
     boxes = boxes.filter(b => b.solid || now - b.spawnTime < BOX_LIFESPAN);
   }
 
+  // Odraz od PEVNÉ ZDI ve směru, kde se míček se zdí překrývá méně.
   function solidBoxBounce(ball, box) {
-    const bcx = ball.x + BALL_SIZE / 2;
-    const bcy = ball.y + BALL_SIZE / 2;
-    const boxCX = box.x + BOX_SIZE / 2;
-    const boxCY = box.y + BOX_SIZE / 2;
-    const overlapX = (BALL_SIZE + BOX_SIZE) / 2 - Math.abs(bcx - boxCX);
-    const overlapY = (BALL_SIZE + BOX_SIZE) / 2 - Math.abs(bcy - boxCY);
+    const ballCenterX = ball.x + BALL_SIZE / 2;
+    const ballCenterY = ball.y + BALL_SIZE / 2;
+    const boxCenterX  = box.x + BOX_SIZE / 2;
+    const boxCenterY  = box.y + BOX_SIZE / 2;
+    const overlapX = (BALL_SIZE + BOX_SIZE) / 2 - Math.abs(ballCenterX - boxCenterX);
+    const overlapY = (BALL_SIZE + BOX_SIZE) / 2 - Math.abs(ballCenterY - boxCenterY);
     if (overlapX < overlapY) {
       ball.vx  = -ball.vx;
-      ball.x  += Math.sign(bcx - boxCX) * overlapX;
+      ball.x  += Math.sign(ballCenterX - boxCenterX) * overlapX;
     } else {
       ball.vy  = -ball.vy;
-      ball.y  += Math.sign(bcy - boxCY) * overlapY;
+      ball.y  += Math.sign(ballCenterY - boxCenterY) * overlapY;
     }
     soundWall();
   }
 
   function checkBoxCollisions() {
-    for (let bi = boxes.length - 1; bi >= 0; bi--) {
-      const box = boxes[bi];
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const box = boxes[i];
+      const touchesBox = ball => rectsOverlap(ball.x, ball.y, BALL_SIZE, BALL_SIZE, box.x, box.y, BOX_SIZE, BOX_SIZE);
       if (box.solid) {
-        // Pevná překážka: všechny míčky se odrazí
-        balls.forEach(b => {
-          if (rectsOverlap(b.x, b.y, BALL_SIZE, BALL_SIZE, box.x, box.y, BOX_SIZE, BOX_SIZE)) {
-            solidBoxBounce(b, box);
-          }
-        });
+        balls.filter(touchesBox).forEach(ball => solidBoxBounce(ball, box)); // odrazí se všechny míčky
       } else {
-        // Mystery box: první míček spustí efekt
-        for (let bali = 0; bali < balls.length; bali++) {
-          const b = balls[bali];
-          if (rectsOverlap(b.x, b.y, BALL_SIZE, BALL_SIZE, box.x, box.y, BOX_SIZE, BOX_SIZE)) {
-            const consumed = applyBoxEffect(b, box);
-            if (consumed) boxes.splice(bi, 1);
-            break;
-          }
-        }
+        const ball = balls.find(touchesBox); // efekt spustí první míček
+        if (ball && applyBoxEffect(ball, box)) boxes.splice(i, 1);
       }
     }
   }
 
-  // Vrací true = box se spotřebuje, false = box zůstane (solid efekt)
-  function applyBoxEffect(ball, box) {
-    const cx = box.x + BOX_SIZE / 2;
-    const cy = box.y + BOX_SIZE / 2;
+  // Pálka, kterou míček trefil naposled — té patří VĚTŠÍ / MENŠÍ PLOŠINA.
+  function hitterPaddle() {
+    return lastHitBy === 'right' ? right : player;
+  }
 
-    // Náhodný hlasový klip při sebrání boxu (jednou na box, i u PEVNÉ ZDI)
-    playRandomBoxSound();
+  function resizeHitterPaddle(factor, durationMs, text, color, at) {
+    const paddle = hitterPaddle();
+    paddle.h = Math.min(Math.max(Math.round(paddle.h * factor), PADDLE_MIN_H), PADDLE_MAX_H);
+    clampPaddleY(paddle);
+    paddle.sizeEffectExpiry = performance.now() + durationMs;
+    const label = lastHitBy === 'right' ? `${text} →` : `← ${text}`;
+    addTextEffect(label, at.x, at.y, color);
+  }
 
-    // Pool efektů – Obrat! nelze dvakrát za sebou
-    const pool = ['speedup', 'split', 'grow', 'shrink', 'solid', 'redirect'];
-    if (lastBoxEffect !== 'reverse') pool.push('reverse');
-    const choice = pool[Math.floor(Math.random() * pool.length)];
-    lastBoxEffect = choice;
-
-    if (choice === 'speedup') {
-      ball.speed = Math.min(ball.speed * 1.15, BALL_MAX_SPEED);
+  // Efekty mystery boxů; at = střed krabice pro nápis. Vrací true, když se krabice
+  // spotřebuje — PEVNÁ ZEĎ zůstane jako překážka.
+  const BOX_EFFECTS = {
+    speedup(ball, box, at) {
+      ball.speed = Math.min(ball.speed * SPEEDUP_FACTOR, BALL_MAX_SPEED);
       const a = Math.atan2(ball.vy, ball.vx);
       ball.vx = Math.cos(a) * ball.speed;
       ball.vy = Math.sin(a) * ball.speed;
-      addTextEffect('RYCHLEJI!', cx, cy, '#FFD700');
+      addTextEffect('RYCHLEJI!', at.x, at.y, '#FFD700');
       return true;
-
-    } else if (choice === 'reverse') {
-      ball.speed *= 0.7;
-      ball.vx = -ball.vx * 0.7;
-      ball.vy =  ball.vy * 0.7;
-      addTextEffect('OBRAT!', cx, cy, '#FF6666');
+    },
+    reverse(ball, box, at) {
+      ball.speed *= REVERSE_FACTOR;
+      ball.vx = -ball.vx * REVERSE_FACTOR;
+      ball.vy =  ball.vy * REVERSE_FACTOR;
+      addTextEffect('OBRAT!', at.x, at.y, '#FF6666');
       return true;
-
-    } else if (choice === 'split') {
-      if (balls.length < 3) {
-        const dir        = ball.vx >= 0 ? 1 : -1;
-        const splitAngle = (Math.random() - 0.5) * Math.PI * 0.6;
-        const s          = ball.speed * 0.25;
-        balls.push(makeBall(ball.x, ball.y,
-          Math.cos(splitAngle) * s * dir,
-          Math.sin(splitAngle) * s,
-          s, true));
+    },
+    split(ball, box, at) {
+      if (balls.length < MAX_BALLS) {
+        const dir   = ball.vx >= 0 ? 1 : -1;
+        const angle = (Math.random() * 2 - 1) * SPLIT_MAX_ANGLE;
+        const speed = ball.speed * SPLIT_SPEED_FACTOR;
+        balls.push(makeBall(ball.x, ball.y, Math.cos(angle) * speed * dir, Math.sin(angle) * speed, speed));
       }
-      addTextEffect('ROZDVOJENÍ!', cx, cy, '#7DF9FF');
+      addTextEffect('ROZDVOJENÍ!', at.x, at.y, '#7DF9FF');
       return true;
-
-    } else if (choice === 'grow') {
-      const paddle = lastHitBy === 'right' ? right : player;
-      const MAX_H  = Math.round(H * 0.7);
-      paddle.h = Math.min(Math.round(paddle.h * 1.5), MAX_H);
-      paddle.y = Math.max(0, Math.min(H - paddle.h, paddle.y));
-      paddle.growExpiry = performance.now() + 20000;
-      const label = lastHitBy === 'right' ? 'VĚTŠÍ PLOŠINA →' : '← VĚTŠÍ PLOŠINA';
-      addTextEffect(label, cx, cy, '#88FF88');
+    },
+    grow(ball, box, at) {
+      resizeHitterPaddle(GROW_FACTOR, GROW_DURATION_MS, 'VĚTŠÍ PLOŠINA', '#88FF88', at);
       return true;
-
-    } else if (choice === 'shrink') {
-      const paddle = lastHitBy === 'right' ? right : player;
-      const MIN_H  = 20;
-      paddle.h = Math.max(Math.round(paddle.h * 0.7), MIN_H);
-      paddle.y = Math.max(0, Math.min(H - paddle.h, paddle.y));
-      paddle.growExpiry = performance.now() + 10000;
-      const label = lastHitBy === 'right' ? 'MENŠÍ PLOŠINA →' : '← MENŠÍ PLOŠINA';
-      addTextEffect(label, cx, cy, '#FF8800');
+    },
+    shrink(ball, box, at) {
+      resizeHitterPaddle(SHRINK_FACTOR, SHRINK_DURATION_MS, 'MENŠÍ PLOŠINA', '#FF8800', at);
       return true;
-
-    } else if (choice === 'redirect') {
+    },
+    redirect(ball, box, at) {
       const dir = Math.random() < 0.5 ? 1 : -1;
       const angle = (Math.random() * 2 - 1) * MAX_BOUNCE_ANGLE;
       ball.vx = Math.cos(angle) * ball.speed * dir;
       ball.vy = Math.sin(angle) * ball.speed;
-      addTextEffect('ZMĚNA SMĚRU!', cx, cy, '#CC88FF');
+      addTextEffect('ZMĚNA SMĚRU!', at.x, at.y, '#CC88FF');
       return true;
-
-    } else { // solid
+    },
+    solid(ball, box, at) {
       box.solid = true;
+      // míček postavit vedle zdi, ať se v ní nezasekne
       if (Math.abs(ball.vx) >= Math.abs(ball.vy)) {
         ball.x = ball.vx > 0 ? box.x + BOX_SIZE : box.x - BALL_SIZE;
       } else {
         ball.y = ball.vy > 0 ? box.y + BOX_SIZE : box.y - BALL_SIZE;
       }
-      addTextEffect('PEVNÁ ZEĎ!', cx, cy, '#CCCCCC');
+      addTextEffect('PEVNÁ ZEĎ!', at.x, at.y, '#CCCCCC');
       return false;
-    }
+    },
+  };
+
+  // OBRAT! nepadne dvakrát po sobě.
+  function pickBoxEffect() {
+    const pool = ['speedup', 'split', 'grow', 'shrink', 'solid', 'redirect'];
+    if (lastBoxEffect !== 'reverse') pool.push('reverse');
+    lastBoxEffect = pool[Math.floor(Math.random() * pool.length)];
+    return lastBoxEffect;
   }
 
-  function checkPaddleGrowExpiry(now) {
-    [player, right].forEach(p => {
-      if (p.growExpiry && now >= p.growExpiry) {
-        p.h = PADDLE_H;
-        p.y = Math.max(0, Math.min(H - p.h, p.y));
-        p.growExpiry = null;
+  function applyBoxEffect(ball, box) {
+    playRandomBoxSound(); // hlasový klip jednou na krabici, i u PEVNÉ ZDI
+    const effect = pickBoxEffect();
+    return BOX_EFFECTS[effect](ball, box, { x: box.x + BOX_SIZE / 2, y: box.y + BOX_SIZE / 2 });
+  }
+
+  function resetExpiredPaddleSizes(now) {
+    [player, right].forEach(paddle => {
+      if (paddle.sizeEffectExpiry && now >= paddle.sizeEffectExpiry) {
+        paddle.h = PADDLE_H;
+        clampPaddleY(paddle);
+        paddle.sizeEffectExpiry = null;
       }
     });
   }
 
   function addTextEffect(text, x, y, color) {
-    textEffects.push({ text, x, y, color, life: 100, maxLife: 100 });
-  }
-
-  function onPointEnd() {
-    soundScore();
-    boxes       = [];
-    textEffects = [];
-    pendingDirX = lastWinner === 'player' ? 1 : -1;
-    initBall();
-    if (player.score >= winScore || right.score >= winScore) {
-      state = STATE.GAMEOVER;
-      if (window.SiteStats) SiteStats.recordPlayEnd(true);
-      const p1Won = player.score > right.score;
-      endScreenTimer = setTimeout(() => showEndScreen(p1Won), END_SCREEN_DELAY_MS);
-    } else {
-      state = STATE.READY;
-    }
+    textEffects.push({ text, x, y, color, life: TEXT_EFFECT_FRAMES, maxLife: TEXT_EFFECT_FRAMES });
   }
 
   // ─── Vykreslení ───────────────────────────────────────────────────────────
@@ -1353,7 +1404,7 @@
     ctx.font = 'bold 36px "Courier New", monospace';
     ctx.fillText('PONG', W / 2, H / 2 - 110);
 
-    if (menuPhase === 'mode') {
+    if (menuPhase === MENU_PHASE.MODE) {
       ctx.font = '20px "Courier New", monospace';
       ctx.fillText('VYBER REŽIM HRY', W / 2, H / 2 - 45);
 
@@ -1370,19 +1421,18 @@
       );
       ctx.globalAlpha = 1;
 
-    } else if (menuPhase === 'difficulty') {
+    } else if (menuPhase === MENU_PHASE.DIFFICULTY) {
       ctx.font = '20px "Courier New", monospace';
       ctx.fillText('VYBER OBTÍŽNOST', W / 2, H / 2 - 45);
 
       ctx.font = '24px "Courier New", monospace';
-      ctx.fillText('[ 1 ]  EASY',   W / 2, H / 2 + 5);
-      ctx.fillText('[ 2 ]  MEDIUM', W / 2, H / 2 + 50);
-      ctx.fillText('[ 3 ]  HARD',   W / 2, H / 2 + 95);
+      DIFFICULTIES.forEach((level, i) => {
+        ctx.fillText(`[ ${i + 1} ]  ${AI_CONFIGS[level].label.toUpperCase()}`, W / 2, H / 2 + 5 + i * 45);
+      });
 
-    } else {
-      const diffLabel = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }[aiDifficulty] ?? '';
+    } else if (menuPhase === MENU_PHASE.SCORE) {
       const modeLabel = gameMode === MODE.SOLO
-        ? `Proti počítači – ${diffLabel}`
+        ? `Proti počítači – ${AI_CONFIGS[aiDifficulty].label}`
         : 'Multiplayer';
       ctx.globalAlpha = 0.55;
       ctx.font = '16px "Courier New", monospace';
@@ -1405,7 +1455,7 @@
   function drawBoxes(now) {
     boxes.forEach(box => {
       if (box.solid) {
-        // Pevná překážka – plný bílý blok
+        // PEVNÁ ZEĎ – plný bílý blok
         ctx.fillStyle   = '#fff';
         ctx.fillRect(box.x, box.y, BOX_SIZE, BOX_SIZE);
         return;
@@ -1431,8 +1481,8 @@
   function drawTextEffects() {
     textEffects.forEach(e => {
       const progress = 1 - e.life / e.maxLife;
-      const alpha    = e.life < 25 ? e.life / 25 : 1;
-      const y        = e.y - progress * 55;
+      const alpha    = e.life < TEXT_FADE_FRAMES ? e.life / TEXT_FADE_FRAMES : 1;
+      const y        = e.y - progress * TEXT_RISE_PX;
       ctx.save();
       ctx.globalAlpha  = alpha;
       ctx.shadowColor  = '#000';
@@ -1490,8 +1540,8 @@
     updateRotate();
     syncMobileUI();
     if (state === STATE.PLAYING && !rotateActive) {
-      updatePlayer1();
-      if (gameMode === MODE.MULTI) updatePlayer2();
+      movePaddleWithP2Keys();
+      if (gameMode === MODE.MULTI) movePaddleWithP1Keys();
       else                         updateAI();
       updateBalls();
       // Padl-li v tomhle snímku gól, hřiště je už uklizené — nová krabice by přešla do dalšího bodu.
@@ -1499,13 +1549,13 @@
         trySpawnBox(now);
         removeExpiredBoxes(now);
         checkBoxCollisions();
-        checkPaddleGrowExpiry(now);
+        resetExpiredPaddleSizes(now);
         textEffects.forEach(e => e.life--);
         textEffects = textEffects.filter(e => e.life > 0);
       }
     } else if (state === STATE.READY && !rotateActive) {
-      updatePlayer1();
-      if (gameMode === MODE.MULTI) updatePlayer2();
+      movePaddleWithP2Keys();
+      if (gameMode === MODE.MULTI) movePaddleWithP1Keys();
     }
     draw(now);
     requestAnimationFrame(loop);
@@ -1523,55 +1573,20 @@
   const tmOptions     = document.getElementById('tm-options');
   const tmBack        = document.getElementById('tm-back');
   const touchMenuBtn  = document.getElementById('touch-menu-btn');
-
-  // Menu akce – sdílené klávesnicí i dotykem
-  function chooseSolo()  { gameMode = MODE.SOLO;  menuPhase = 'difficulty'; updateHint(); }
-  function chooseMulti() { gameMode = MODE.MULTI; menuPhase = 'score';      updateHint(); }
-  function chooseDifficulty(level) { setDifficulty(level); menuPhase = 'score'; updateHint(); }
-  function chooseScore(n) { winScore = n; startNewMatch(); }
-  // Návrat na rozcestník webu. Přišli-li jsme sem z menu (rozcestník při odchodu do
-  // hry uloží značku do sessionStorage), vrátíme se HISTORIÍ → prohlížeč rozcestník
-  // obnoví z bfcache a jeho ambient zvuk zase naběhne sám. (Čerstvé načtení by kvůli
-  // autoplay pravidlu prohlížeče hrálo až po gestu.) Jinak (přímé otevření hry)
-  // přejdeme klasicky na index.html.
-  function cameFromHub() {
-    try { return sessionStorage.getItem('from-hub') === '1' && history.length > 1; }
-    catch (err) { return false; }
-  }
-  function goToHub(e) {
-    if (cameFromHub()) {
-      try { sessionStorage.removeItem('from-hub'); } catch (err) { /* noop */ }
-      if (e) e.preventDefault();
-      history.back();
-    } else if (!e) {
-      window.location.href = '../../index.html';
-    }
-    // s kliknutím a ne-z-menu necháme proběhnout výchozí <a href>
-  }
-  document.getElementById('back-to-menu').addEventListener('click', goToHub);
-
-  function menuBack() {
-    if (menuPhase === 'settings') { hideSettings(); return; }
-    if      (menuPhase === 'score')      menuPhase = (gameMode === MODE.SOLO) ? 'difficulty' : 'mode';
-    else if (menuPhase === 'difficulty') menuPhase = 'mode';
-    else { goToHub(); return; }
-    updateHint();
-  }
+  const rotateEl      = document.getElementById('rotate');
 
   // Vykreslení dotykového menu podle aktuální fáze
   function buildTouchMenu() {
     tmOptions.innerHTML = '';
     tmOptions.classList.remove('grid');
     let sub = '', opts = [];
-    if (menuPhase === 'mode') {
+    if (menuPhase === MENU_PHASE.MODE) {
       sub = 'Vyber režim hry';
       opts = [['Proti počítači', chooseSolo], ['Multiplayer', chooseMulti], ['Nastavení', showSettings]];
-    } else if (menuPhase === 'difficulty') {
+    } else if (menuPhase === MENU_PHASE.DIFFICULTY) {
       sub = 'Vyber obtížnost';
-      opts = [['Easy', () => chooseDifficulty('easy')],
-              ['Medium', () => chooseDifficulty('medium')],
-              ['Hard', () => chooseDifficulty('hard')]];
-    } else if (menuPhase === 'score') {
+      opts = DIFFICULTIES.map(level => [AI_CONFIGS[level].label, () => chooseDifficulty(level)]);
+    } else if (menuPhase === MENU_PHASE.SCORE) {
       sub = 'Počet výherních bodů';
       tmOptions.classList.add('grid');
       for (let i = 1; i <= 9; i++) opts.push([String(i), () => chooseScore(i)]);
@@ -1587,31 +1602,37 @@
   }
   tmBack.addEventListener('click', () => { ensureAudio(); menuBack(); });
 
-  // Dotykové šipky po stranách → přepínají stávající keys flagy (multitouch přes pointer events).
+  // Dotykové šipky po stranách → přepínají stávající keys (multitouch přes pointer events).
   // SOLO: jen levá strana (ovládá levou pálku přes p2 klávesy). MULTI: levá=p1, pravá=p2.
   const touchBtnEls = Array.from(document.querySelectorAll('.tc-side .tc-btn'));
-  function setBtnKey(tc, key) {
+  const touchButtonKeys = new Map(); // tlačítko → akce v keys; null = tlačítko se nepoužívá
+  function assignTouchButtonKey(tc, action) {
     const el = touchBtnEls.find(b => b.dataset.tc === tc);
-    if (el) el._key = key;
+    if (el) touchButtonKeys.set(el, action);
   }
   function configureTouchControls() {
     if (gameMode === MODE.SOLO) {
       wrap.classList.add('solo');
-      setBtnKey('leftUp', 'p2Up'); setBtnKey('leftDown', 'p2Down');
-      setBtnKey('rightUp', null);  setBtnKey('rightDown', null);
+      assignTouchButtonKey('leftUp', 'p2Up'); assignTouchButtonKey('leftDown', 'p2Down');
+      assignTouchButtonKey('rightUp', null);  assignTouchButtonKey('rightDown', null);
     } else {
       wrap.classList.remove('solo');
-      setBtnKey('leftUp', 'p1Up');  setBtnKey('leftDown', 'p1Down');
-      setBtnKey('rightUp', 'p2Up'); setBtnKey('rightDown', 'p2Down');
+      assignTouchButtonKey('leftUp', 'p1Up');  assignTouchButtonKey('leftDown', 'p1Down');
+      assignTouchButtonKey('rightUp', 'p2Up'); assignTouchButtonKey('rightDown', 'p2Down');
     }
   }
   touchBtnEls.forEach(btn => {
     btn.addEventListener('pointerdown', e => {
       e.preventDefault(); ensureAudio();
-      if (btn._key) keys[btn._key] = true;
+      const action = touchButtonKeys.get(btn);
+      if (action) keys[action] = true;
       try { btn.setPointerCapture(e.pointerId); } catch (_) {}
     });
-    const release = e => { e.preventDefault(); if (btn._key) keys[btn._key] = false; };
+    const release = e => {
+      e.preventDefault();
+      const action = touchButtonKeys.get(btn);
+      if (action) keys[action] = false;
+    };
     btn.addEventListener('pointerup', release);
     btn.addEventListener('pointercancel', release);
     btn.addEventListener('contextmenu', e => e.preventDefault());
@@ -1623,18 +1644,14 @@
       if (state === STATE.READY) { ensureAudio(); startPoint(); }
     });
   }
-  touchMenuBtn.addEventListener('click', () => {
-    ensureAudio();
-    if (state === STATE.GAMEOVER) hideEndScreen();
-    goToMenu();
-  });
+  touchMenuBtn.addEventListener('click', () => { ensureAudio(); goToMenu(); });
 
   // Konec hry – dotyková tlačítka
   document.getElementById('end-newgame').addEventListener('click', () => { ensureAudio(); hideEndScreen(); startNewMatch(); });
-  document.getElementById('end-menu').addEventListener('click',    () => { ensureAudio(); hideEndScreen(); goToMenu(); });
+  document.getElementById('end-menu').addEventListener('click',    () => { ensureAudio(); goToMenu(); });
 
   // Vynulování pohybu při ztrátě fokusu / skrytí záložky (pojistka proti zaseknuté pálce)
-  function clearMoveKeys() { keys.p1Up = keys.p1Down = keys.p2Up = keys.p2Down = false; }
+  function clearMoveKeys() { MOVE_ACTIONS.forEach(action => { keys[action] = false; }); }
   window.addEventListener('blur', clearMoveKeys);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearMoveKeys(); });
 
@@ -1642,15 +1659,15 @@
   window.addEventListener('pointerdown', () => ensureAudio(), { once: true });
 
   // Synchronizace dotykového UI s herním stavem (volá se z loop, levné)
-  let _mobileSig = '';
+  let lastTouchMenuState = '';
   function syncMobileUI() {
     if (!isTouch) return;
     const inGame = (state === STATE.READY || state === STATE.PLAYING);
     touchMenuBtn.style.display = inGame ? 'block' : 'none';
     wrap.classList.toggle('playing', inGame);
-    const showMenu = (state === STATE.MENU && menuPhase !== 'settings');
-    const sig = state + '|' + menuPhase + '|' + gameMode;
-    if (sig !== _mobileSig) { _mobileSig = sig; if (showMenu) buildTouchMenu(); }
+    const showMenu = (state === STATE.MENU && menuPhase !== MENU_PHASE.SETTINGS);
+    const menuState = state + '|' + menuPhase + '|' + gameMode;
+    if (menuState !== lastTouchMenuState) { lastTouchMenuState = menuState; if (showMenu) buildTouchMenu(); }
     touchMenu.classList.toggle('visible', showMenu);
   }
 
@@ -1658,12 +1675,10 @@
   const portraitMQ = window.matchMedia('(orientation: portrait)'); // jednou (volá se z loop každý frame)
   let rotateActive = false;
   function updateRotate() {
-    const r = document.getElementById('rotate');
-    if (!r) return;
     const active = isTouch && portraitMQ.matches && (state === STATE.READY || state === STATE.PLAYING);
     if (active === rotateActive) return; // beze změny → nesahat na DOM
     rotateActive = active;
-    r.style.display = active ? 'flex' : 'none';
+    rotateEl.style.display = active ? 'flex' : 'none';
   }
   window.addEventListener('orientationchange', () => setTimeout(updateRotate, 250));
   window.addEventListener('resize', updateRotate);
