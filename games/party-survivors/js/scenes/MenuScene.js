@@ -54,7 +54,9 @@ window.MenuScene = class MenuScene extends Phaser.Scene {
     const actions = [
       () => this.startGame(),
       () => this.scene.start('Help'),
-      () => this.scene.start('Settings'),
+      // Phaser při startu bez dat použije data z posledního spuštění — po otevření z pauzy
+      // by zůstalo fromPause: true a ZPĚT by jen zavřel překryv a nechal prázdnou obrazovku.
+      () => this.scene.start('Settings', { fromPause: false }),
       () => this.scene.start('Leaderboard'),
     ];
     this.items = labels.map((label, i) => {

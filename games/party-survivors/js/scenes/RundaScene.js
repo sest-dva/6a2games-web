@@ -46,6 +46,7 @@ window.RundaScene = class RundaScene extends Phaser.Scene {
 
     // potvrzení až po odhalení všech odměn
     this.canClose = false;
+    this.closed = false;
     this.time.delayedCall(350 + this.rewards.length * 380 + 250, () => {
       this.canClose = true;
       const hint = PS.UI.text(this, W / 2, H - 52, 'ENTER / KLIK — DO TOHO!', 12, PS.UI.hex(PS.COLORS.green));
@@ -59,6 +60,9 @@ window.RundaScene = class RundaScene extends Phaser.Scene {
   }
 
   close() {
+    // Enter a mezerník v jednom snímku by odměny připsaly dvakrát
+    if (this.closed) return;
+    this.closed = true;
     const g = this.gameScene;
     g.applyRundaRewards(this.rewards);
     PS.Audio.select();

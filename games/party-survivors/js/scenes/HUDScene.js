@@ -59,12 +59,12 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
 
     // ---------- pauza ----------
     this.paused = false;
-    const binds = PS.Keys.load();
+    this.binds = PS.Keys.load(); // znovu se načte po zavření nastavení z pauzy (openSettings)
     this.pauseUi = this.add.container(0, 0).setVisible(false).setDepth(100);
     this.pauseBg = this.add.rectangle(W / 2, H / 2, W * 3, H * 3, 0x050010, 0.7); // přesah kryje i ořez
     this.pauseTitle = PS.UI.title(this, W / 2, 0, 'PAUZA', 40, PS.COLORS.cyan);
-    this.pauseHint = PS.UI.text(this, W / 2, 0,
-      `${PS.Keys.label(binds.pause)}: POKRAČOVAT   ·   M: ZVUK`, 11, '#8888aa');
+    this.pauseHint = PS.UI.text(this, W / 2, 0, '', 11, '#8888aa');
+    this.updatePauseHint();
 
     // položky pauzy — všechna pole STEJNĚ ŠIROKÁ; zvýraznění na hover jako v hlavním menu
     const BW = 460, BH = 60;
@@ -100,7 +100,7 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
 
     // ---------- klávesy (PC) ----------
     this.input.keyboard.on('keydown', (e) => {
-      if (e.code === binds.pause && !e.repeat) this.togglePause();
+      if (e.code === this.binds.pause && !e.repeat) this.togglePause();
       else if (e.code === 'KeyM' && !e.repeat) this.toggleMute();
     });
 
@@ -200,8 +200,19 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
     s.events.once('shutdown', () => {
       this.input.enabled = true;
       if (PS.isTouch) PS.applyScaleMode(this, Phaser.Scale.ENVELOP); // zpět na herní výplň
+      this.reloadKeys();
       this.layout();
     });
+  }
+
+  // Přemapované klávesy platí hned po návratu z nastavení, ne až v dalším běhu.
+  reloadKeys() {
+    this.binds = this.gameScene.bind = PS.Keys.load(); // obě scény klávesy jen čtou
+    this.updatePauseHint();
+  }
+
+  updatePauseHint() {
+    this.pauseHint.setText(`${PS.Keys.label(this.binds.pause)}: POKRAČOVAT   ·   M: ZVUK`);
   }
 
   showConcedeConfirm() {
@@ -287,8 +298,9 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
     // takže během pauzy/level-upu správně stojí
     const now = g.gameTime;
     const buffs = [];
-    if (now < g.buffDmgUntil) buffs.push(`DMG+30% ${Math.ceil((g.buffDmgUntil - now) / 1000)}s`);
-    if (now < g.buffSpeedUntil) buffs.push(`SPEED+20% ${Math.ceil((g.buffSpeedUntil - now) / 1000)}s`);
+    const percent = bonus => Math.round(bonus * 100) + '%';
+    if (now < g.buffDmgUntil) buffs.push(`DMG+${percent(g.buffDmgBonus)} ${Math.ceil((g.buffDmgUntil - now) / 1000)}s`);
+    if (now < g.buffSpeedUntil) buffs.push(`SPEED+${percent(g.buffSpeedBonus)} ${Math.ceil((g.buffSpeedUntil - now) / 1000)}s`);
     if (now < g.immortalUntil) buffs.push(`NESMRTELNÝ ${Math.ceil((g.immortalUntil - now) / 1000)}s`);
     if (now < g.freezeUntil) buffs.push(`FREEZE ${Math.ceil((g.freezeUntil - now) / 1000)}s`);
     this.buffText.setText(buffs.join('   '));

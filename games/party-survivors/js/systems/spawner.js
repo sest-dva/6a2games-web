@@ -16,6 +16,12 @@ PS.tierInfo = (strength) => {
   return { type: PS.ENEMIES[idx], level };
 };
 
+// Barva úrovně nepřítele (enemy.baseTint, null = bez zabarvení). Volá ji spawn i konec záblesku
+// po zásahu, jinak by zasažený silnější nepřítel zbělal a vypadal jako první úroveň.
+PS.restoreTint = (enemy) => {
+  if (enemy.baseTint) enemy.setTint(enemy.baseTint); else enemy.clearTint();
+};
+
 PS.Spawner = class Spawner {
   constructor(scene) {
     this.scene = scene;
@@ -133,8 +139,8 @@ PS.Spawner = class Spawner {
     const lvlScale = 1 + (info.level - 1) * 0.13;
     enemy.setScale(lvlScale);
     const tints = [null, 0xffc9c9, 0xff9e9e, 0xd49eff, 0x9effd2, 0xffe09e];
-    const tint = tints[Math.min(info.level - 1, tints.length - 1)];
-    if (tint) enemy.setTint(tint); else enemy.clearTint();
+    enemy.baseTint = tints[Math.min(info.level - 1, tints.length - 1)]; // po záblesku zásahu se vrací
+    PS.restoreTint(enemy);
     enemy.body.setSize(28, 38, true);
 
     enemy.isBoss = false;
@@ -199,7 +205,8 @@ PS.Spawner = class Spawner {
     boss.body.reset(bx, by);
     boss.setDepth(6);
     boss.setScale(2.1 + (level - 1) * 0.25);
-    if (level > 1) boss.setTint(0xff9e9e); else boss.clearTint();
+    boss.baseTint = level > 1 ? 0xff9e9e : null; // po záblesku zásahu se vrací
+    PS.restoreTint(boss);
     boss.body.setSize(40, 50, true);
 
     boss.isBoss = true;

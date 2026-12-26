@@ -7,8 +7,10 @@ window.LeaderboardScene = class LeaderboardScene extends Phaser.Scene {
 
   create() {
     const { width: W, height: H } = this.scale;
-    this._dead = false;
-    this.events.once('shutdown', () => { this._dead = true; });
+    // Phaser scénu při návratu nevytváří znovu, jen ji spustí — opožděná odpověď z minulé
+    // návštěvy by jinak kreslila do nové. Odchod proto posune číslo návštěvy.
+    this.visitId = this.visitId || 0;
+    this.events.once('shutdown', () => { this.visitId++; });
 
     PS.UI.clubBackdrop(this); // tmavá klubová atmosféra (sjednoceno s hrou)
 
@@ -36,8 +38,9 @@ window.LeaderboardScene = class LeaderboardScene extends Phaser.Scene {
   toMenu() { PS.Audio.select(); this.scene.start('Menu'); }
 
   async loadScores() {
+    const visitId = this.visitId;
     const scores = await PS.LB.fetchTop();
-    if (this._dead) return; // hráč už odešel z obrazovky
+    if (visitId !== this.visitId) return; // odpověď patří návštěvě, ze které hráč už odešel
 
     if (scores === null) {
       this.statusText.setText('ŽEBŘÍČEK NENÍ DOSTUPNÝ.\nZKONTROLUJ PŘIPOJENÍ K INTERNETU.');

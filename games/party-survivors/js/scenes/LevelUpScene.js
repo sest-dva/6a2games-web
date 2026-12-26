@@ -14,12 +14,13 @@ window.LevelUpScene = class LevelUpScene extends Phaser.Scene {
     PS.UI.text(this, W / 2, 165, 'VYBER SI VYLEPŠENÍ', 13, '#ccccdd');
 
     this.cardObjs = [];
+    this.lastPickFrame = -1;
     const choices = this.gameScene.buildChoices();
     // pojistka: bez voleb (vše vymaxováno) se overlay nesmí otevřít naprázdno
     if (choices.length === 0) { this.closeOverlay(); return; }
     this.showChoices(choices);
 
-    this.input.keyboard.on('keydown-LEFT', () => this.select((this.selectedIndex + 2) % this.choices.length));
+    this.input.keyboard.on('keydown-LEFT', () => this.select((this.selectedIndex - 1 + this.choices.length) % this.choices.length));
     this.input.keyboard.on('keydown-RIGHT', () => this.select((this.selectedIndex + 1) % this.choices.length));
     this.input.keyboard.on('keydown-ENTER', (e) => { if (!e.repeat) this.pick(this.selectedIndex); });
     this.input.keyboard.on('keydown-ONE', () => this.pick(0));
@@ -119,6 +120,10 @@ window.LevelUpScene = class LevelUpScene extends Phaser.Scene {
 
   pick(i) {
     if (i >= this.choices.length) return;
+    // Jedna volba za snímek: dvě klávesy naráz by připsaly dvě vylepšení a čítač levelů by
+    // klesl pod nulu, takže by se příští level-up neotevřel.
+    if (this.game.loop.frame === this.lastPickFrame) return;
+    this.lastPickFrame = this.game.loop.frame;
     const g = this.gameScene;
     g.applyChoice(this.choices[i]);
     g.pendingLevelUps--;

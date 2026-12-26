@@ -6,7 +6,8 @@
 // - běží i přes pauzu / level-up (to jen `scene.pause('Game')`) → žádné
 //   trhání při častých level-upech; zastaví se až při ukončení hry
 //   (GameScene 'shutdown' = smrt / odchod do menu).
-// - respektuje mute (klávesa M → PS.Audio.muted) — ztlumí se živě.
+// - respektuje mute (klávesa M → PS.Audio.muted): ztlumení přehrávač opravdu pozastaví,
+//   protože iOS hlasitost ignoruje (applyMute).
 // - sekvenčně: tracky se hrají v pořadí dle abecedy (PS.MUSIC, viz js/playlist.js,
 //   generuje tools/build-music.js); po posledním se vrací na první.
 // ============================================================
@@ -46,8 +47,26 @@ PS.Music = {
     const url = PS.MUSIC[idx];
     if (!el.src || el.src.indexOf(url) === -1) el.src = url;
     try { el.currentTime = 0; } catch (e) { /* ještě bez metadat */ }
+    this._play(el);
+  },
+
+  // Přehraj — za ztlumení si jen poznač, že má hrát po odtlumení (iOS ignoruje volume,
+  // spuštěný přehrávač by byl slyšet).
+  _play(el) {
+    if (this._muted()) { el._resumeOnUnmute = true; return; }
+    this._startPlayback(el);
+  },
+
+  _startPlayback(el) {
     const p = el.play();
     if (p && p.catch) p.catch(() => { /* autoplay blok — start je ale po kliknutí */ });
+  },
+
+  // Zastav nadobro: zapomenout i to, že má hrát po odtlumení — jinak by ho odtlumení pustilo
+  // znovu a na iOS by hrály dvě skladby.
+  _halt(el) {
+    el._resumeOnUnmute = false;
+    try { el.pause(); el.currentTime = 0; } catch (e) { /* noop */ }
   },
 
   // ---------- veřejné API (volá GameScene) ----------
@@ -59,11 +78,10 @@ PS.Music = {
     this.cur = 0;
     this.curTrack = 0; // začínáme prvním trackem (abecedně)
     this.nextTrack = -1;
-    this.els[1].pause();
+    this._halt(this.els[1]);
     const a = this.els[this.cur];
     a.volume = 0;
-    this._cue(a, this.curTrack);
-    this.applyMute(); // start ztlumený = rovnou pozastavit (jinak by iOS hrál dál)
+    this._cue(a, this.curTrack); // start ztlumený = nespustit (jinak by iOS hrál dál)
     a.onended = () => this._forceNext();
     this.state = 'fadein';
     this.t0 = performance.now();
@@ -76,8 +94,7 @@ PS.Music = {
     if (this.raf) { cancelAnimationFrame(this.raf); this.raf = null; }
     if (this.els) this.els.forEach((a) => {
       a.onended = null;
-      a._wasPlaying = false;
-      try { a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
+      this._halt(a);
     });
     this.curTrack = this.nextTrack = -1;
   },
@@ -88,14 +105,13 @@ PS.Music = {
     if (!this.els) return;
     if (this._muted()) {
       this.els.forEach((el) => {
-        if (!el.paused) { el._wasPlaying = true; try { el.pause(); } catch (e) { /* noop */ } }
+        if (!el.paused) { el._resumeOnUnmute = true; try { el.pause(); } catch (e) { /* noop */ } }
       });
     } else {
       this.els.forEach((el) => {
-        if (el._wasPlaying) {
-          el._wasPlaying = false;
-          const p = el.play();
-          if (p && p.catch) p.catch(() => { /* autoplay blok */ });
+        if (el._resumeOnUnmute) {
+          el._resumeOnUnmute = false;
+          this._startPlayback(el);
         }
       });
     }
@@ -108,7 +124,7 @@ PS.Music = {
     if (!this.active) return;
     const idx = this._next(this.curTrack);
     this.els[this.cur].onended = null;
-    try { this.els[this.cur].pause(); } catch (e) { /* noop */ }
+    this._halt(this.els[this.cur]);
     this.cur = 1 - this.cur;
     this.curTrack = idx;
     this.nextTrack = -1;
@@ -131,7 +147,7 @@ PS.Music = {
       if (now - this.t0 >= this.fadeIn * 1000) this.state = 'playing';
 
     } else if (this.state === 'playing') {
-      a.volume = tgt; // živá reakce na mute (M)
+      a.volume = tgt; // po náběhu plná hlasitost (ztlumení řeší applyMute pozastavením)
       const dur = a.duration;
       if (dur && isFinite(dur)) {
         // přednačti další track s rezervou (ať crossfade nemá díru)
@@ -160,7 +176,7 @@ PS.Music = {
       a.volume = tgt * (1 - p);
       b.volume = tgt * p;
       if (p >= 1) {
-        try { a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
+        this._halt(a);
         this.cur = 1 - this.cur;
         this.curTrack = this.nextTrack;
         this.nextTrack = -1;

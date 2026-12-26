@@ -97,8 +97,10 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.playerKbUntil = 0;   // hráč odhozen (Rohony, Churaq)
     this.playerStunUntil = 0; // hráč zmrazen (Schýza)
     this.freezeUntil = 0;     // klíč-freeze: všichni nepřátelé stojí
-    this.buffSpeedUntil = 0;  // klíč-speed: +20 % rychlost
-    this.buffDmgUntil = 0;    // klíč-damage: +30 % damage
+    this.buffSpeedUntil = 0;  // klíč-speed: dočasně rychlejší pohyb
+    this.buffSpeedBonus = 0;  //   o kolik (z PS.POWERUPS, 0.2 = +20 %)
+    this.buffDmgUntil = 0;    // klíč-damage: dočasně silnější útoky
+    this.buffDmgBonus = 0;    //   o kolik (z PS.POWERUPS)
     this.immortalUntil = 0;   // klíč-nesmrtelnost
     this.overflowXp = 0;      // XP z gemů, na které nezbyl pool
     this.facing = { x: 1, y: 0 }; // poslední směr pohybu — fallback míření útoků
@@ -230,7 +232,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
       vy = (down ? 1 : 0) - (up ? 1 : 0);
     }
     const len = Math.hypot(vx, vy) || 1;
-    const spd = this.stats.speed * (now < this.buffSpeedUntil ? 1.2 : 1);
+    const spd = this.stats.speed * (now < this.buffSpeedUntil ? 1 + this.buffSpeedBonus : 1);
     this.player.setVelocity(vx / len * spd, vy / len * spd);
     if (vx !== 0) this.player.setFlipX(vx < 0);
     if (vx !== 0 || vy !== 0) {
@@ -308,7 +310,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
     if (enemy.ringWall) return; // zeď ringu je během souboje s bossem nezranitelná
     let dmg = base * this.stats.dmgMult;
     if (enemy.isBoss) dmg *= this.stats.bossDmgMult; // upgrade „beef s headlinerem"
-    if (this.gameTime < this.buffDmgUntil) dmg *= 1.3; // klíč-damage
+    if (this.gameTime < this.buffDmgUntil) dmg *= 1 + this.buffDmgBonus; // klíč-damage
     let crit = false;
     if (!opts.noCrit && Math.random() < this.stats.critChance) {
       dmg *= this.stats.critMult;
@@ -317,8 +319,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
     if (!Number.isFinite(dmg)) return; // pojistka: NaN/Infinity by zaneslo HP do NaN (nepřítel by „nešel zabít")
     enemy.hp -= dmg;
     if (!opts.noFlash) {
-      enemy.setTintFill(0xffffff);
-      this.time.delayedCall(60, () => { if (enemy.active) enemy.clearTint(); });
+      this.flashHit(enemy);
       this.showDamage(enemy.x, enemy.y, dmg, crit);
       PS.Audio.hit();
     }
@@ -773,10 +774,15 @@ window.GameScene = class GameScene extends Phaser.Scene {
     if (!enemy || !enemy.active) return;
     if (enemy.ringWall) return; // zeď ringu nezraní ani čistka
     enemy.hp -= dmg;
-    enemy.setTintFill(0xffffff);
-    this.time.delayedCall(60, () => { if (enemy.active) enemy.clearTint(); });
+    this.flashHit(enemy);
     this.showDamage(enemy.x, enemy.y, dmg, false);
     if (enemy.hp <= 0) this.killEnemy(enemy);
+  }
+
+  // bílý záblesk po zásahu, pak zpět barva úrovně nepřítele
+  flashHit(enemy) {
+    enemy.setTintFill(0xffffff);
+    this.time.delayedCall(60, () => { if (enemy.active) PS.restoreTint(enemy); });
   }
 
   // ---------- boss aréna (ring nepřátel) ----------
@@ -1169,9 +1175,11 @@ window.GameScene = class GameScene extends Phaser.Scene {
         break;
       case 'speed':
         this.buffSpeedUntil = now + def.effect.dur * 1000;
+        this.buffSpeedBonus = def.effect.value;
         break;
       case 'damage':
         this.buffDmgUntil = now + def.effect.dur * 1000;
+        this.buffDmgBonus = def.effect.value;
         break;
       case 'magnet':
         this.gems.children.iterate(g => { if (g && g.active) g.magnetized = true; });
@@ -1227,7 +1235,9 @@ window.GameScene = class GameScene extends Phaser.Scene {
   }
 
   updateRunda() {
-    if (!this.runda) return;
+    // Level-up otevřený ve stejném snímku (gemy se sbírají před Rundou): Runda zůstane ležet
+    // a sebere se po výběru. Oba překryvy naráz by po zavření jednoho pustily hru pod druhým.
+    if (!this.runda || this.levelUpOpen) return;
     const d = (this.runda.x - this.player.x) ** 2 + (this.runda.y - this.player.y) ** 2;
     if (d < 38 * 38) this.collectRunda();
   }
