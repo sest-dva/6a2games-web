@@ -32,7 +32,7 @@ a `CLAUDE.md` hry. Navíc:
 - **Knihovny:** přesné verze v `package.json` a zamčený `package-lock.json`; nová jen s důvodem
   zapsaným v dokumentaci hry nebo nástroje.
 - **Databáze serverů:** každá změna schématu = číslovaný převodní krok se SQL vypsaným celým
-  a test, který převede uloženou předchozí verzi.
+  a test, který převede uloženou předchozí verzi. Platí od prvního nasazení databáze.
 - **Konce řádků LF** hlídá `.gitattributes` (shodně s `.editorconfig`); skripty hooků by se s CRLF
   nemusely spustit.
 
@@ -62,7 +62,8 @@ Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; 
   každé požadované chování má aspoň jeden test, chybové a okrajové případy vlastní.
 - **Test musí umět spadnout.** U klíčových chování se kód dočasně rozbije a ověří se, že test
   selže („kontrola rozbitím"). Poruchy se dělají v dočasné kopii souborů, ne v pracovní složce,
-  ať žádná v kódu nezůstane.
+  ať žádná v kódu nezůstane; ověří se i to, že neporušená kopie projde a porucha se opravdu
+  zanesla (jinak by se tiše nepočítala).
 - **Náhrady jen na hranicích:** síť, čas, náhoda, selhání úložiště. Vlastní kód se nenahrazuje.
 - **Opakovatelnost:** žádná síť, žádný skutečný čas, žádná závislost na pořadí testů; náhoda se
   do testované funkce předává zvenčí.
@@ -104,12 +105,12 @@ Ke starému hernímu kódu se testy jednotlivých funkcí zpětně nedopisují; 
 Kontroly v prohlížeči (6 a 7) běží po sobě a vedle nich se nepouští nic náročného na paměť. Celá
 sada má trvat zhruba do minuty (přání uživatele) — test, který by ji výrazně prodloužil, zkrátit.
 
-`npm run check:rychle` vynechá kontroly v prohlížeči a tu, která potřebuje internet (4, 6 a 7); hodí se během práce, před
-commitem nestačí.
+`npm run check:rychle` vynechá kontroly v prohlížeči a tu, která potřebuje internet (4, 6 a 7);
+hodí se během práce, před commitem nestačí.
 
 **Knihovny nástrojů** a proč tu jsou: `typescript` a `@types/node` (kontrola typů; `@types/node`
-drží hlavní verzi Node na počítači), `@cloudflare/workers-types` (typy prostředí serveru měření). `overrides` v `package.json` vnucuje `eslint-plugin-html`
-novější `htmlparser2`, protože s verzí, kterou si žádá sám, má známé zranitelnosti — až plugin
+drží hlavní verzi Node na počítači), `@cloudflare/workers-types` (typy prostředí serveru měření).
+`overrides` v `package.json` vnucuje `eslint-plugin-html` novější `htmlparser2`, protože s verzí, kterou si žádá sám, má známé zranitelnosti — až plugin
 přejde na novější, výjimku smazat.
 
 Po naklonování (jednou): `npm install` a `git config core.hooksPath .githooks` v kořeni repa.
