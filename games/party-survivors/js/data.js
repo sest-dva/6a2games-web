@@ -242,7 +242,7 @@ PS.WEAPON_PERKS = {
   ],
   panaky: [
     { id: 'panak',  name: 'další panák',    cap: 2, value: 1,   desc: 'Přidá 1 orbitující panák.' },        // panáků navíc
-    { id: 'rotace', name: 'rychlejší oběh', cap: 1, value: 0.2, desc: 'Panáky obíhají o 20 % rychleji.' }, // podíl, o který se zkrátí doba oběhu
+    { id: 'rotace', name: 'rychlejší oběh', cap: 1, value: 0.2, desc: 'Panáky obíhají o 25 % rychleji.' }, // podíl, o který se zkrátí doba oběhu (−20 % doby = +25 % rychlosti)
   ],
   list: [
     { id: 'cile', name: 'víc plácanců',      cap: 3, value: 1,    desc: 'Facka zasáhne o 1 cíl víc.' }, // cílů navíc
