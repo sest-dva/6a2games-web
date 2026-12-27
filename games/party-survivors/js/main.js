@@ -1,5 +1,6 @@
 // ============================================================
-// Party Survivors — vstupní bod: konfigurace Phaseru + start hry
+// Party Survivors — vstupní bod: konfigurace Phaseru a start hry, příprava
+// pro mobil, výzva k otočení na šířku a obejití chyby Phaseru v klávesách.
 // ============================================================
 (function () {
   const config = {
@@ -29,6 +30,7 @@
     window.addEventListener('keyup', dropHandledKeyEvents, true);
     window.__psGame = new Phaser.Game(config);
     setupMobile();
+    watchOrientation();
   }
 
   // Obejití chování Phaseru: při každé události kláves projde celou frontu z tohoto snímku
@@ -41,36 +43,39 @@
     if (game) game.input.keyboard.queue.length = 0;
   }
 
-  // Mobil: třída pro CSS, odemčení audia po prvním doteku, zámek na šířku v celé
-  // obrazovce, pauza při otočení na výšku (#rotate překryv řeší CSS @media). Vše neškodné na PC.
+  // Příprava pro mobil; na PC neškodná.
   function setupMobile() {
     if (PS.isTouch) {
-      document.documentElement.classList.add('touch');
-      window.addEventListener('contextmenu', e => e.preventDefault());
+      document.documentElement.classList.add('touch'); // CSS podle ní ukáže dotykové prvky
+      window.addEventListener('contextmenu', e => e.preventDefault()); // dlouhý stisk prstu neotevře nabídku prohlížeče
     }
+    // zvuk smí prohlížeč pustit až po prvním dotyku
     window.addEventListener('pointerdown', () => { if (PS.Audio) PS.Audio.ensure(); }, { once: true });
     // celá obrazovka se zapíná asynchronně; zámek na šířku jde až v ní
     window.__psGame.scale.on(Phaser.Scale.Events.ENTER_FULLSCREEN, PS.lockLandscape);
+  }
 
-    // #rotate „otoč na šířku" se ukazuje JEN během hry (běží HUD) a jen na výšku;
-    // v menu (HUD neběží) se nikdy nezobrazí — menu jdou na výšku i na šířku.
-    // Při zobrazení hru pauzne.
-    const updateRotate = () => {
-      const r = document.getElementById('rotate');
-      if (!r) return;
-      const g = window.__psGame;
-      const inGame = !!(g && PS.isTouch && g.scene.isActive('HUD'));
-      const portrait = window.matchMedia('(orientation: portrait)').matches;
-      const show = inGame && portrait;
-      r.style.display = show ? 'flex' : 'none';
-      if (show) {
-        const hud = g.scene.getScene('HUD');
-        if (hud && !hud.paused) hud.togglePause();
-      }
-    };
-    window.PS_updateRotate = updateRotate;
-    window.addEventListener('orientationchange', () => setTimeout(updateRotate, 250));
-    window.addEventListener('resize', updateRotate);
+  // Ukáže nebo skryje výzvu „otoč na šířku" (#rotate; vzhled řeší CSS) a při ukázání hru
+  // pozastaví. Výzva patří JEN ke hře (běží HUD) na výšku; menu jdou na výšku i na šířku.
+  // HUD ji volá i sám, když hra na výšku začne.
+  PS.updateRotatePrompt = function () {
+    const rotatePrompt = document.getElementById('rotate');
+    if (!rotatePrompt) return;
+    const game = window.__psGame;
+    const inGame = !!(game && PS.isTouch && game.scene.isActive('HUD'));
+    const portrait = window.matchMedia('(orientation: portrait)').matches;
+    const show = inGame && portrait;
+    rotatePrompt.style.display = show ? 'flex' : 'none';
+    if (show) {
+      const hud = game.scene.getScene('HUD');
+      if (hud && !hud.paused) hud.togglePause();
+    }
+  };
+
+  function watchOrientation() {
+    // hned po otočení prohlížeč ještě chvíli hlásí starou orientaci, proto se zpožděním
+    window.addEventListener('orientationchange', () => setTimeout(PS.updateRotatePrompt, 250));
+    window.addEventListener('resize', PS.updateRotatePrompt);
   }
 
   // Počkat na font Baloo 2 (max 2,5 s), aby texty nenaskočily špatně.

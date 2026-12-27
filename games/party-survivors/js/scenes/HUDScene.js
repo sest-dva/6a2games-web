@@ -89,7 +89,7 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
 
     // Start hry na výšku → hned ukázat výzvu „otoč na šířku". Výzva hru pozastaví přes
     // HUD, proto až ve chvíli, kdy HUD běží (uvnitř create ještě ne).
-    this.events.once(Phaser.Scenes.Events.CREATE, () => { if (window.PS_updateRotate) window.PS_updateRotate(); });
+    this.events.once(Phaser.Scenes.Events.CREATE, PS.updateRotatePrompt);
   }
 
   // Pauza: položky POKRAČOVAT / NASTAVENÍ / VZDÁVÁM a místo nich potvrzení vzdání.
