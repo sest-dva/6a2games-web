@@ -23,6 +23,11 @@ a vývojářské kontroly v kořenovém `package.json` — web sám se nebuildí
 - **Mobil na šířku je first-class** — každý nový UI prvek řeš i pro dotyk.
 - **Změna kódu = `npm run check` → revize chyb a čitelnosti → oprava nálezů → ověření
   v prohlížeči**, teprve pak commit (postup v `docs/kod.md`). Hook před commitem nikdy neobcházet.
+- **Pracuje se v dlouhých sessions přes automatické shrnutí konverzace** — průběžně zapisovat stav
+  do `postup.md`, dojet celý balík a **nenabízet novou session kvůli zaplněnému kontextu** (výslovná
+  výjimka z globálních pravidel; `docs/dlouha-prace.md`).
+- **Vzhled a rebalanc Party Survivors jen se vstupem uživatele** — vždy si ho nejdřív vyžádat
+  (`docs/kod.md`, oddíl Vzhled po kolech; `games/party-survivors/CLAUDE.md`).
 - Lokální spuštění: `python -m http.server` v kořeni → `http://localhost:8000/index.html`.
 
 ## Rozcestník dokumentace — když… → čti
@@ -37,7 +42,15 @@ a vývojářské kontroly v kořenovém `package.json` — web sám se nebuildí
 | měníš měření návštěvnosti, stránku o soukromí nebo přidáváš stránku webu | `docs/mereni.md` |
 | pushuješ, řešíš doménu, DNS nebo výpadek webu | `docs/provoz.md` |
 | navazuješ na rozdělanou práci | `postup.md` (mimo git) |
+| začínáš balík o víc krocích, nebo se konverzace právě shrnula | `docs/dlouha-prace.md` |
 | potřebuješ účty, DNS hodnoty, Cloudflare | `CLAUDE.local.md` (mimo git) |
+
+## Compact Instructions
+
+Při shrnutí konverzace zachovej: rozdělaný bod a co na něm přesně zbývá; rozhodnutí a souhlasy
+uživatele z této session (doslova, s tím, čeho se týkají); změněné soubory a co je necommitnuté;
+nevyřešené nálezy a chyby; běžící příkazy a agenty. Vynech obsah souborů a výpisy, které jdou
+přečíst znovu z disku.
 
 ## Údržba dokumentace
 

@@ -16,6 +16,17 @@
 
 ## Balancování útoků — jak to chce uživatel
 
+**Rebalanc nezačínej bez zpětné vazby uživatele.** Platí pro větší zásah do balancu a hratelnosti:
+
+1. Zeptej se na jeho poznatky k hratelnosti (má je připravené) a zapiš je do `postup.md`.
+2. Každý poznatek ověř testem, než podle něj něco změníš. Hlavní test je **automatický hráč ve
+   skutečné hře v Chromu**: uhýbá, sbírá a vybírá vylepšení s lidsky pomalými reakcemi, odehraje
+   víc her a změří délku runu, příčiny smrti a sílu útoků. `balance-sim.js` hru nespouští, je to
+   jen doplněk pro sílu útoků.
+3. Řekni, co test potvrdil a co ne. Když výsledek nesedí se zkušeností uživatele, neber to jako
+   jeho omyl — nabídni, ať zahraje sám, a automatického hráče podle toho oprav.
+4. Teprve pak navrhni změny; po nich stejný test zopakuj a porovnej.
+
 Uživatel ladí podle **pocitu ze hry**; cíl je **užší rozptyl** mezi útoky, ne plochý. Drž se:
 
 - **Slabé útoky vybuff** na konkurenceschopné, ale **ne nejsilnější**; silné jen jemně srovnej,
@@ -43,5 +54,6 @@ Uživatel ladí podle **pocitu ze hry**; cíl je **užší rozptyl** mezi útoky
 | měníš kód: architektura, soubory, konvence, nástroje, gotchas | `README.md` |
 | měníš herní texty (kód zastará `wording.xlsx`) nebo hudbu | `README.md`, oddíl Nástroje |
 | měníš herní obsah nebo mechaniky (útoky, hrdinové, nepřátelé, spawn, bossové, level-up) | `docs/mechaniky.md` |
+| měníš vzhled menu nebo jiné obrazovky | `../../docs/kod.md`, oddíl Vzhled po kolech |
 | sáhneš na žebříček nebo hrdiny (backend musí znát jejich seznam) | `leaderboard-server/README.md` |
 | měníš prvky společné všem hrám (návrat do menu, otočení, celá obrazovka, náhled odkazu) | `../../docs/nova-hra.md` |

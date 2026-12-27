@@ -2,6 +2,9 @@
 
 Kdy číst: při úpravě úvodní stránky, jejího menu nebo zvuku.
 
+Změna vzhledu začíná popisem od uživatele a jde po kolech náhledů —
+[`kod.md`, Vzhled po kolech](kod.md#vzhled-po-kolech).
+
 ## Menu
 
 - Položky her jsou odkazy `.menu-item` v `<nav>`. Popis webu v `<meta name="description">`

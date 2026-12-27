@@ -161,6 +161,20 @@ nepřetéká ani se nepřekrývá, prvky v řadě jsou stejně vysoké a zarovna
 tlačítko je u toho, čeho se týká, dotykové cíle jsou dost velké na palec, text se neořezává
 a diakritika se kreslí správně. Nesoulad oprav dřív, než ho uvidí uživatel.
 
+### Vzhled po kolech
+
+Změny vzhledu (úvodní stránka, menu a obrazovky her) dělá uživatel s Claudem společně; na vzhledu
+mu hodně záleží a chce u nich sedět. Nikdy je nenavrhovat a nestavět bez něj:
+
+1. vyžádat si jeho popis, jak to má vypadat — starší zadání nestačí, mohl si ho rozmyslet;
+2. ukázat náhledy (víc variant, PC i mobil na šířku), uložené ve složce projektu mimo git;
+3. zapracovat reakci a ukázat nové náhledy; opakovat, dokud vzhled neschválí;
+4. teprve schválený náhled postavit do webu a projít běžným postupem níž.
+
+Reakce z každého kola zapsat k náhledům hned, ať je nesmaže shrnutí konverzace.
+
+### Náhradní ověření
+
 Když rozšíření nejede, ověřit jednorázovým skriptem s `playwright-core` (screenshoty PC i mobil,
 výpis konzole) a **říct to uživateli** — ověření nepřeskakovat potichu. Při změně dotykového
 ovládání nabídnout uživateli proklik na skutečném telefonu před pushem.
