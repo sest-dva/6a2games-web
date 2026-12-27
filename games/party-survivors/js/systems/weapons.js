@@ -2,7 +2,7 @@
 // Zbraně — 9 archetypů útoků, každý s jiným profilem (VS styl)
 //   míření: facingDir (kam je hrdina otočený) / aimDir (nejbližší) / pevný vzor
 //   profily: nuke × rychlopalba, pierce × odrazy × AoE, knockback/stun/slow
-// Každá zbraň: level (1–8, +25 % DMG za level), cooldown akumulátor
+// Každá zbraň: level (strop weaponMaxLevel, +DMG za level), cooldown akumulátor
 // Globální multiplikátory (dmgMult, krit…) aplikuje GameScene.dealDamage
 // ============================================================
 window.PS = window.PS || {};
@@ -30,12 +30,21 @@ PS.Weapon = class Weapon {
     if (this.id === 'panaky' && pid === 'panak') this.addOrbiter();
   }
 
-  // DMG včetně levelu zbraně (útok smí mít vlastní strmější ramp přes def.dmgPerLevel)
+  // o kolik základního DMG útok zesílí s každým levelem (útok smí mít vlastní
+  // strmější růst přes def.dmgPerLevel)
+  dmgPerLevel() {
+    return this.def.dmgPerLevel !== undefined ? this.def.dmgPerLevel : PS.BALANCE.weaponDmgPerLevel;
+  }
+
+  // DMG včetně levelu zbraně
   dmg(base) {
-    const perLevel = this.def.dmgPerLevel !== undefined
-      ? this.def.dmgPerLevel : PS.BALANCE.weaponDmgPerLevel;
     return (base !== undefined ? base : this.def.dmg)
-      * (1 + (this.level - 1) * perLevel);
+      * (1 + (this.level - 1) * this.dmgPerLevel());
+  }
+
+  // popis vylepšení o level — karta level-upu i odměna z Rundy panclů
+  levelUpLabel() {
+    return `Poškození +${Math.round(this.dmgPerLevel() * 100)} %`;
   }
 
   cd() { return this.def.cd * this.scene.stats.cdMult; }

@@ -96,6 +96,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.passiveLevels = {};
     this.playerKbUntil = 0;   // hráč odhozen (Rohony, Churaq)
     this.playerStunUntil = 0; // hráč zmrazen (Schýza)
+    this.playerFlash = null;  // časovač konce probarvení hráče (flashPlayer)
     this.freezeUntil = 0;     // klíč-freeze: všichni nepřátelé stojí
     this.buffSpeedUntil = 0;  // klíč-speed: dočasně rychlejší pohyb
     this.buffSpeedBonus = 0;  //   o kolik (z PS.POWERUPS, 0.2 = +20 %)
@@ -349,12 +350,17 @@ window.GameScene = class GameScene extends Phaser.Scene {
     if (killed) st.kills++;
   }
 
+  // Zpomalení se nekumuluje — platí nejsilnější. Stejně silné jen prodlouží běžící,
+  // kratší ho nezkrátí.
   applySlow(enemy, pct, dur) {
     const now = this.gameTime;
-    // zpomalení se nekumuluje — platí nejsilnější
-    if ((enemy.slowUntil || 0) < now || pct >= (enemy.slowPct || 0)) {
+    const until = now + dur * 1000;
+    const running = (enemy.slowUntil || 0) >= now;
+    if (!running || pct > enemy.slowPct) {
       enemy.slowPct = pct;
-      enemy.slowUntil = now + dur * 1000;
+      enemy.slowUntil = until;
+    } else if (pct === enemy.slowPct) {
+      enemy.slowUntil = Math.max(enemy.slowUntil, until);
     }
   }
 
@@ -583,8 +589,8 @@ window.GameScene = class GameScene extends Phaser.Scene {
     // po `rehit` s (žádné odrazy mezi nepřáteli — jen od stěn boxu)
     if (proj.rehit) {
       const now = this.gameTime;
-      const last = proj.hitTimes.get(enemy) || 0;
-      if (now - last < proj.rehit * 1000) return;
+      const last = proj.hitTimes.get(enemy); // undefined = tohohle nepřítele ještě nezasáhl
+      if (last !== undefined && now - last < proj.rehit * 1000) return;
       proj.hitTimes.set(enemy, now);
       this.dealDamage(enemy, proj.dmg, Object.assign({ source: proj.source }, proj.effects));
       return;
@@ -712,10 +718,20 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.invulnUntil = now + 400; // krátké i-frames
 
     this.hp -= dmg * this.stats.armorMult;
-    this.player.setTintFill(0xff4444);
-    this.time.delayedCall(120, () => { if (this.player.active) this.player.clearTint(); });
+    this.flashPlayer(0xff4444, 120);
     this.cameras.main.shake(90, 0.004);
     if (this.hp <= 0) this.gameOver();
+  }
+
+  // Krátké probarvení hráče. Nový záblesk zruší konec dobíhajícího — jinak by konec
+  // červeného záblesku zásahu smazal delší fialový záblesk hypnózy.
+  flashPlayer(color, durationMs) {
+    if (this.playerFlash) this.playerFlash.remove();
+    this.player.setTintFill(color);
+    this.playerFlash = this.time.delayedCall(durationMs, () => {
+      this.playerFlash = null;
+      if (this.player.active) this.player.clearTint();
+    });
   }
 
   killEnemy(enemy) {
@@ -802,22 +818,23 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.arenaFx.lineStyle(5, PS.COLORS.pink, 0.3);
     this.arenaFx.strokeCircle(cx, cy, r);
 
-    // sloty po obvodu: živí nepřátelé dostanou slot dle svého úhlu (necestují
-    // křížem), přebyteční tiše zmizí (bez XP), prázdné sloty se dospawnují
+    // sloty po obvodu: živý nepřítel zabere nejbližší volný slot ke svému úhlu
+    // (necestuje křížem); nejbližší ke středu vybírají první, kdo se nevejde,
+    // tiše zmizí (bez XP); prázdné sloty se dospawnují
     const slots = Math.floor(Math.PI * 2 * r / PS.BALANCE.arenaSlotGap);
     const alive = [];
     this.enemies.children.iterate(e => {
       if (e && e.active && !e.isBoss) alive.push(e);
     });
-    alive.sort((a, b) =>
-      Phaser.Math.Angle.Between(cx, cy, a.x, a.y) -
-      Phaser.Math.Angle.Between(cx, cy, b.x, b.y));
+    const distSqFromCenter = e => (e.x - cx) ** 2 + (e.y - cy) ** 2;
+    alive.sort((a, b) => distSqFromCenter(a) - distSqFromCenter(b));
 
     const taken = new Array(slots).fill(false);
     alive.forEach((e, i) => {
       if (i >= slots) { e.disableBody(true, true); return; } // přebytek zmizí
-      let k = Math.round(i * slots / Math.min(alive.length, slots)) % slots;
-      while (taken[k]) k = (k + 1) % slots;
+      // úhel ve stejném rozsahu 0…2π jako sloty
+      const angle = Phaser.Math.Angle.Normalize(Phaser.Math.Angle.Between(cx, cy, e.x, e.y));
+      const k = this.nearestFreeSlot(taken, angle / (Math.PI * 2) * slots);
       taken[k] = true;
       this.ringify(e, k / slots * Math.PI * 2);
     });
@@ -839,6 +856,20 @@ window.GameScene = class GameScene extends Phaser.Scene {
     }
 
     this.events.emit('announce', { text: 'RING SE UZAVÍRÁ!', color: PS.COLORS.pink });
+  }
+
+  // index volného slotu nejblíž pozici `slotPos` (zlomkový index), hledá střídavě
+  // na obě strany; volající zaručí, že aspoň jeden slot volný je
+  nearestFreeSlot(taken, slotPos) {
+    const count = taken.length;
+    const start = Math.round(slotPos);
+    for (let step = 0; step < count; step++) {
+      for (const k of [start + step, start - step]) {
+        const slot = ((k % count) + count) % count;
+        if (!taken[slot]) return slot;
+      }
+    }
+    return -1;
   }
 
   // z nepřítele se stane článek zdi ringu
@@ -987,7 +1018,8 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.fxCone(dir, half, range, 0xff9100);
     this.cameras.main.shake(120, 0.003);
     this.time.delayedCall(750, () => {
-      if (this.over || !boss.active) return;
+      // klíč-freeze sebraný během náběhu švih zruší, stejně jako zmražení bossové nezačnou nový
+      if (this.over || !boss.active || this.gameTime < this.freezeUntil) return;
       this.fxBatSwing(boss.x, boss.y, dir, range, half); // samotný švih
       this.cameras.main.shake(160, 0.006);
       const dx = this.player.x - boss.x, dy = this.player.y - boss.y;
@@ -1042,8 +1074,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
   bossHypnosis(boss) {
     this.playerStunUntil = this.gameTime + 600;
     this.hitPlayer(boss.dmg * 0.55); // menší damage (ale citelný)
-    this.player.setTintFill(0xb44cff);
-    this.time.delayedCall(600, () => { if (this.player.active) this.player.clearTint(); });
+    this.flashPlayer(PS.COLORS.purple, 600);
     this.cameras.main.flash(300, 120, 40, 200);
   }
 
@@ -1272,7 +1303,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.weapons.forEach(w => {
       if (w.level < B.weaponMaxLevel) pool.push({
         choice: { type: 'weaponUp', id: w.id }, name: w.def.name,
-        desc: `Poškození +25 % (LV ${w.level} > ${w.level + 1})`, color: PS.COLORS.yellow,
+        desc: `${w.levelUpLabel()} (LV ${w.level} > ${w.level + 1})`, color: PS.COLORS.yellow,
       });
       (PS.WEAPON_PERKS[w.id] || []).forEach(p => {
         if (w.perk(p.id) < p.cap) pool.push({

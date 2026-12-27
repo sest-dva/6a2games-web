@@ -26,9 +26,10 @@ window.LeaderboardScene = class LeaderboardScene extends Phaser.Scene {
     const back = PS.UI.button(this, W / 2, H - 64, 360, 60, 'ZPĚT');
     back.setSelected(true);
     back.onClick = () => this.toMenu();
+    // opakování drženého Enteru, kterým se sem přišlo z menu, by žebříček hned zavřelo
     this.input.keyboard.on('keydown-ESC', () => this.toMenu());
-    this.input.keyboard.on('keydown-ENTER', () => this.toMenu());
-    this.input.keyboard.on('keydown-SPACE', () => this.toMenu());
+    this.input.keyboard.on('keydown-ENTER', (e) => { if (!e.repeat) this.toMenu(); });
+    this.input.keyboard.on('keydown-SPACE', (e) => { if (!e.repeat) this.toMenu(); });
 
     PS.UI.text(this, W / 2, H - 18, 'ENTER / ESC: ZPĚT', 10, '#8888aa');
 

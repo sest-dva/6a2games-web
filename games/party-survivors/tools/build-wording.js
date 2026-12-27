@@ -153,7 +153,7 @@ const sScreens = [HDR,
   row('LU.head.weaponUp', 'head', LU, 'ANO', 'VYLEPŠENÍ ÚTOKU', 'záhlaví karty'),
   row('LU.head.perk', 'head', LU, 'ANO', 'PERK ÚTOKU', 'záhlaví karty'),
   row('LU.head.upgrade', 'head', LU, 'ANO', 'UPGRADE', 'záhlaví karty'),
-  row('LU.weaponUp.desc', 'desc', LU, 'ANO', 'Poškození +25 %\n(LV {x} > {y})', 'popis karty „vylepšení útoku" (šablona)'),
+  row('LU.weaponUp.desc', 'desc', LU, 'ANO', 'Poškození +{p} %\n(LV {x} > {y})', 'popis karty „vylepšení útoku" (šablona; {p} = růst poškození útoku za level, text z levelUpLabel v js/systems/weapons.js, sdílí ho i Runda)'),
   // --- Runda panclů ---
   row('RUNDA.title', 'title', RU, 'ANO', 'RUNDA PANCLŮ!', 'overlay Rundy'),
   row('RUNDA.sub', 'text', RU, 'ANO', 'NA EX!', 'overlay Rundy'),

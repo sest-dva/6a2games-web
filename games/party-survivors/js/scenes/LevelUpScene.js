@@ -1,6 +1,6 @@
 // ============================================================
 // LevelUpScene — overlay: výběr jednoho ze 3 vylepšení
-// (nový útok / +25 % DMG vlastněného útoku / pasivní upgrade)
+// (nový útok / +DMG nebo perk vlastněného útoku / pasivní upgrade)
 // ============================================================
 window.LevelUpScene = class LevelUpScene extends Phaser.Scene {
   constructor() { super('LevelUp'); }
@@ -23,9 +23,10 @@ window.LevelUpScene = class LevelUpScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-LEFT', () => this.select((this.selectedIndex - 1 + this.choices.length) % this.choices.length));
     this.input.keyboard.on('keydown-RIGHT', () => this.select((this.selectedIndex + 1) % this.choices.length));
     this.input.keyboard.on('keydown-ENTER', (e) => { if (!e.repeat) this.pick(this.selectedIndex); });
-    this.input.keyboard.on('keydown-ONE', () => this.pick(0));
-    this.input.keyboard.on('keydown-TWO', () => this.pick(1));
-    this.input.keyboard.on('keydown-THREE', () => this.pick(2));
+    // opakování držené klávesy by vybralo i z další nabídky, kterou hráč ještě neviděl
+    this.input.keyboard.on('keydown-ONE', (e) => { if (!e.repeat) this.pick(0); });
+    this.input.keyboard.on('keydown-TWO', (e) => { if (!e.repeat) this.pick(1); });
+    this.input.keyboard.on('keydown-THREE', (e) => { if (!e.repeat) this.pick(2); });
 
     PS.UI.text(this, W / 2, H - 36, 'ŠIPKY + ENTER · KLIK · KLÁVESY 1/2/3', 10, '#8888aa');
   }
@@ -45,7 +46,7 @@ window.LevelUpScene = class LevelUpScene extends Phaser.Scene {
       return {
         head: 'VYLEPŠENÍ ÚTOKU', color: PS.COLORS.yellow,
         name: w.def.name,
-        desc: `Poškození +25 %\n(LV ${w.level} > ${w.level + 1})`,
+        desc: `${w.levelUpLabel()}\n(LV ${w.level} > ${w.level + 1})`,
       };
     }
     if (choice.type === 'weaponPerk') {

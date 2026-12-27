@@ -82,7 +82,8 @@ bosse, krit, XP gain, heal za kill. Základní slabou regeneraci mají všichni 
   sílu 5n (`bossHp`, `bossDmg`), skiny se cyklí donekonečna.
 - Při příchodu bosse se běžní nepřátelé seběhnou na **kruh kolem hrdiny** (`GameScene.startBossFight`,
   poloměr `arenaRadius`, rozestup `arenaSlotGap`) a utvoří **neprostupnou, nezranitelnou zeď** —
-  souboj je 1v1 (uvnitř bojují jen vyvolanci bosse summonera).
+  souboj je 1v1 (uvnitř bojují jen vyvolanci bosse summonera). Každý zabere nejbližší volný slot
+  na své straně (kdo se nevejde, zmizí bez XP); prázdné sloty doplní noví nepřátelé.
 - Formace probíhá **vždy zvenku** (kdo je uvnitř, radiálně ustoupí na okraj; ostatní obíhají po
   obvodu, nikdy středem) s krátkým sprintem (`ringFormUntil`).
 - Hrdina ring nemůže prorazit (geometrický clamp); na okraji dostává normální kontaktní damage.
