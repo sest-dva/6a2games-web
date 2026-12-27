@@ -12,7 +12,8 @@ Klasický Pong proti počítači (3 obtížnosti) nebo ve dvou na jedné kláves
 - **Hra:** proti počítači hráč ovládá **levou** pálku šipkami; ve dvou hráč 1 (vlevo) `W`/`S`,
   hráč 2 (vpravo) šipky. **Mezerník** = podání, na závěrečné obrazovce odveta se stejným
   nastavením; **Esc** = menu. Čísla v menu fungují i z horní řady české klávesnice bez Shiftu.
-  Klávesy jdou přemapovat v Nastavení (jen do zavření stránky — neukládají se).
+  Klávesy jdou přemapovat v Nastavení (jen do zavření stránky — neukládají se); klávesa, kterou
+  už má jiná akce, se s ní prohodí.
 - **Dotyk:** menu jako tlačítka, šipky po stranách displeje (proti počítači jen levé), podání
   klepnutím na hrací plochu, `≡` = herní menu, tlačítko celé obrazovky v Nastavení.
 
@@ -27,7 +28,7 @@ dvakrát po sobě):
 | RYCHLEJI! | zrychlí míček |
 | OBRAT! | otočí a zpomalí míček (nepadne dvakrát po sobě) |
 | ROZDVOJENÍ! | přidá další míček (počet míčků je omezený, viz `applyBoxEffect`) |
-| VĚTŠÍ / MENŠÍ PLOŠINA | dočasně zvětší / zmenší pálku toho, kdo míček odehrál naposled |
+| VĚTŠÍ / MENŠÍ PLOŠINA | dočasně zvětší / zmenší pálku toho, kdo míček odehrál naposled (před prvním odrazem toho, kdo podával) |
 | ZMĚNA SMĚRU! | pošle míček náhodným směrem |
 | PEVNÁ ZEĎ! | krabice zůstane jako překážka, od které se míčky odrážejí, do konce bodu |
 

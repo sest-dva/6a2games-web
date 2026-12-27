@@ -293,6 +293,7 @@
   html.touch .settings-touch-only { display: block; }
   html.touch #settings-back,
   html.touch #hint,
+  html.touch #end-restart,
   html.touch #back-to-menu { display: none; }
 
   /* Landscape: ovládání po STRANÁCH, canvas přes celou výšku */
@@ -681,7 +682,7 @@
   // Efekty mystery boxů
   const SPEEDUP_FACTOR     = 1.15;
   const REVERSE_FACTOR     = 0.7;
-  const SPLIT_SPEED_FACTOR = 0.25; // druhý míček vyráží pomalu
+  const SPLIT_SPEED_FACTOR = 0.25; // druhý míček vyráží záměrně pomalu, ať jdou dva míčky uhrát (rozhodnutí uživatele)
   const SPLIT_MAX_ANGLE    = Math.PI * 0.3;
   const GROW_FACTOR        = 1.5;
   const GROW_DURATION_MS   = 20000;
@@ -726,7 +727,7 @@
   let aiTargetNoise    = 0;
   let lastBoxSpawnTime = 0;
   let pointStartTime   = 0;
-  let lastHitBy        = null; // 'player' | 'right' — čí pálku míček trefil naposled
+  let lastHitBy        = null; // 'player' | 'right' — čí pálku míček trefil naposled (při podání: kdo podával)
   let pendingDirX      = 1;    // směr příštího servu (-1 vlevo, +1 vpravo)
   let lastBoxEffect    = null; // název posledního efektu z mystery boxu
   let endScreenTimer   = null; // konečná obrazovka, která se teprve ukáže
@@ -972,6 +973,10 @@
     if (e.key === 'Escape') {
       stopListening();
     } else if (!BLOCKED_BINDING_KEYS.includes(e.key)) {
+      // Klávesa, kterou už má jiná akce, se s ní prohodí — jinak by jedna klávesa hýbala dvěma směry.
+      const clashingAction = Object.keys(bindings).find(action =>
+        action !== listeningFor && keyMatches(e.key, bindings[action]));
+      if (clashingAction) bindings[clashingAction] = bindings[listeningFor];
       bindings[listeningFor] = e.key;
       stopListening();
       updateHint();
@@ -1047,7 +1052,6 @@
     right.h                 = PADDLE_H;
     player.sizeEffectExpiry = null;
     right.sizeEffectExpiry  = null;
-    lastHitBy     = null;
     boxes         = [];
     textEffects   = [];
     pendingDirX   = Math.random() < 0.5 ? -1 : 1;
@@ -1070,6 +1074,9 @@
     ball.vy    = Math.sin(angle) * BALL_START_SPEED;
     ball.x     = W / 2 - BALL_SIZE / 2;
     ball.y     = H / 2 - BALL_SIZE / 2;
+    // Do prvního odrazu patří míček tomu, kdo podával — jinak by efekt krabice dostal ten,
+    // kdo trefil míček naposled v minulém bodě.
+    lastHitBy = pendingDirX > 0 ? 'player' : 'right';
 
     rollAiNoise();
     state = STATE.PLAYING;
