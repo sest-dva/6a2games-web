@@ -11,7 +11,8 @@ neztratilo — **co není na disku, jako by nebylo**.
 
 V tomhle projektu **neplatí** doporučení nové session podle zaplnění kontextu (globální `CLAUDE.md`,
 oddíl *Konec každé odpovědi*, a `pravidla\dalsi-krok.md`). Zaplněné okno není důvod končit,
-zkracovat práci ani nabízet `/konec`; vlastní odhad zaplnění bývá podhodnocený, nerozhodovat podle
+zkracovat práci ani nabízet `/konec`. Okno je tu menší, než s jakým počítá globální pravidlo (kdy se
+shrnuje, ukáže a změní příkaz `/autocompact`); vlastní odhad zaplnění bývá podhodnocený, nerozhodovat podle
 něj. `/konec` spouští uživatel, když chce skončit.
 
 ## Jak pracovat
