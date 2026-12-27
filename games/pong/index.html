@@ -644,6 +644,12 @@
   }
 
   // ─── Herní konstanty ──────────────────────────────────────────────────────
+  // Herní čas se měří v krocích: jeden krok je snímek displeje 60 Hz. Rychlosti pálek a míčku
+  // jsou „za krok" a hra v každém snímku odehraje tolik (i necelých) kroků, kolik času uběhlo —
+  // běží tak stejně rychle na každém displeji (hlavní smyčka).
+  const STEP_MS             = 1000 / 60;
+  const MAX_STEPS_PER_FRAME = 5; // po záseku nebo skryté záložce se dožene nejvýš tolik kroků, zbytek času propadne
+
   const PADDLE_W      = 12;
   const PADDLE_H      = 80;
   const PADDLE_MARGIN = 20;
@@ -689,10 +695,10 @@
   const SHRINK_FACTOR      = 0.7;
   const SHRINK_DURATION_MS = 10000;
 
-  // Plovoucí nápis efektu; délky ve snímcích
-  const TEXT_EFFECT_FRAMES = 100;
-  const TEXT_FADE_FRAMES   = 25;
-  const TEXT_RISE_PX       = 55;
+  // Plovoucí nápis efektu; délky v krocích hry
+  const TEXT_EFFECT_STEPS = 100;
+  const TEXT_FADE_STEPS   = 25;
+  const TEXT_RISE_PX      = 55;
 
   const END_SCREEN_DELAY_MS = 400; // po posledním gólu ještě chvíli vidět hřiště
 
@@ -717,7 +723,11 @@
   const STATE = { MENU: 'menu', READY: 'ready', PLAYING: 'playing', GAMEOVER: 'gameover' };
   let state = STATE.MENU;
 
-  // sizeEffectExpiry: kdy pálka po VĚTŠÍ / MENŠÍ PLOŠINĚ získá zpět běžnou výšku
+  // Herní hodiny v ms. Tikají jen při výměně, takže krabicím a efektům se nepočítá pauza
+  // před podáním, otočení mobilu na výšku ani skrytá záložka.
+  let gameClock = 0;
+
+  // sizeEffectExpiry: kdy (v herních hodinách) pálka po VĚTŠÍ / MENŠÍ PLOŠINĚ získá zpět běžnou výšku
   const player = { x: PADDLE_MARGIN,               y: H / 2 - PADDLE_H / 2, h: PADDLE_H, sizeEffectExpiry: null, score: 0 };
   const right  = { x: W - PADDLE_MARGIN - PADDLE_W, y: H / 2 - PADDLE_H / 2, h: PADDLE_H, sizeEffectExpiry: null, score: 0 };
 
@@ -725,8 +735,8 @@
   let boxes        = [];
   let textEffects  = [];
   let aiTargetNoise    = 0;
-  let lastBoxSpawnTime = 0;
-  let pointStartTime   = 0;
+  let lastBoxSpawnTime = 0;    // v herních hodinách
+  let pointStartTime   = 0;    // v herních hodinách
   let lastHitBy        = null; // 'player' | 'right' — čí pálku míček trefil naposled (při podání: kdo podával)
   let pendingDirX      = 1;    // směr příštího servu (-1 vlevo, +1 vpravo)
   let lastBoxEffect    = null; // název posledního efektu z mystery boxu
@@ -1063,9 +1073,8 @@
   }
 
   function startPoint() {
-    const now = performance.now();
-    pointStartTime   = now;
-    lastBoxSpawnTime = now;
+    pointStartTime   = gameClock;
+    lastBoxSpawnTime = gameClock;
 
     const angle = (Math.random() * 2 - 1) * SERVE_MAX_ANGLE;
     const ball = balls[0];
@@ -1098,19 +1107,25 @@
   }
 
   // ─── Pohyb pálek ──────────────────────────────────────────────────────────
+  // Všechen pohyb dostává stepPart: jak velký díl kroku se právě odehrává (viz hlavní smyčka).
   // Klávesy p2 hýbou proti počítači levou pálkou, ve dvou pravou.
-  function movePaddleWithP2Keys() {
+  function movePaddleWithP2Keys(stepPart) {
     const paddle = gameMode === MODE.MULTI ? right : player;
-    if (keys.p2Up)   paddle.y -= PLAYER_SPEED;
-    if (keys.p2Down) paddle.y += PLAYER_SPEED;
+    if (keys.p2Up)   paddle.y -= PLAYER_SPEED * stepPart;
+    if (keys.p2Down) paddle.y += PLAYER_SPEED * stepPart;
     clampPaddleY(paddle);
   }
 
   // Klávesy p1 hýbou levou pálkou; používají se jen ve dvou.
-  function movePaddleWithP1Keys() {
-    if (keys.p1Up)   player.y -= PLAYER_SPEED;
-    if (keys.p1Down) player.y += PLAYER_SPEED;
+  function movePaddleWithP1Keys(stepPart) {
+    if (keys.p1Up)   player.y -= PLAYER_SPEED * stepPart;
+    if (keys.p1Down) player.y += PLAYER_SPEED * stepPart;
     clampPaddleY(player);
+  }
+
+  function movePlayerPaddles(stepPart) {
+    movePaddleWithP2Keys(stepPart);
+    if (gameMode === MODE.MULTI) movePaddleWithP1Keys(stepPart);
   }
 
   // Odchylka, o kterou počítač mine střed míčku; losuje se znovu při každém odrazu.
@@ -1120,13 +1135,13 @@
 
   // Počítač míří na míček, který k němu doletí nejdřív. Když k němu žádný neletí, sleduje
   // míček nejblíž své straně.
-  function updateAI() {
-    let targetBall    = null;
-    let soonestFrames = Infinity;
+  function updateAI(stepPart) {
+    let targetBall   = null;
+    let soonestSteps = Infinity;
     balls.forEach(ball => {
       if (ball.vx <= 0) return;
-      const framesToReach = Math.max(0, right.x - (ball.x + BALL_SIZE)) / ball.vx;
-      if (framesToReach < soonestFrames) { soonestFrames = framesToReach; targetBall = ball; }
+      const stepsToReach = Math.max(0, right.x - (ball.x + BALL_SIZE)) / ball.vx;
+      if (stepsToReach < soonestSteps) { soonestSteps = stepsToReach; targetBall = ball; }
     });
     if (!targetBall && balls.length > 0) {
       targetBall = balls.reduce((a, b) =>
@@ -1139,7 +1154,7 @@
     const aimY = targetBall.y + BALL_SIZE / 2 + aiTargetNoise;
     const diff = aimY - (right.y + right.h / 2);
     if (Math.abs(diff) > ai.deadzone) {
-      right.y += Math.sign(diff) * Math.min(ai.speed, Math.abs(diff));
+      right.y += Math.sign(diff) * Math.min(ai.speed * stepPart, Math.abs(diff));
     }
     clampPaddleY(right);
   }
@@ -1169,13 +1184,13 @@
     soundPaddle();
   }
 
-  function updateBalls() {
+  function updateBalls(stepPart) {
     let pointEnded = false;
 
     for (let i = balls.length - 1; i >= 0; i--) {
       const ball = balls[i];
-      ball.x += ball.vx;
-      ball.y += ball.vy;
+      ball.x += ball.vx * stepPart;
+      ball.y += ball.vy * stepPart;
 
       if (ball.y <= 0) {
         ball.y = 0; ball.vy = -ball.vy; soundWall();
@@ -1202,10 +1217,10 @@
   }
 
   // ─── Mystery boxy ─────────────────────────────────────────────────────────
-  function trySpawnBox(now) {
+  function trySpawnBox() {
     if (boxes.filter(b => !b.solid).length >= BOX_MAX) return;
-    if (now - pointStartTime   < BOX_FIRST_DELAY)    return;
-    if (now - lastBoxSpawnTime < BOX_SPAWN_INTERVAL) return;
+    if (gameClock - pointStartTime   < BOX_FIRST_DELAY)    return;
+    if (gameClock - lastBoxSpawnTime < BOX_SPAWN_INTERVAL) return;
 
     for (let attempt = 0; attempt < BOX_SPAWN_ATTEMPTS; attempt++) {
       const x = BOX_MARGIN_X + Math.random() * (W - 2 * BOX_MARGIN_X - BOX_SIZE);
@@ -1214,16 +1229,16 @@
         Math.abs(b.x - x) < BOX_SIZE + BOX_MIN_GAP && Math.abs(b.y - y) < BOX_SIZE + BOX_MIN_GAP
       );
       if (!overlaps) {
-        boxes.push({ x, y, img: mysteryBoxImg, spawnTime: now });
-        lastBoxSpawnTime = now;
+        boxes.push({ x, y, img: mysteryBoxImg, spawnTime: gameClock });
+        lastBoxSpawnTime = gameClock;
         break;
       }
     }
   }
 
-  function removeExpiredBoxes(now) {
+  function removeExpiredBoxes() {
     // PEVNÁ ZEĎ expirací nepodléhá — zmizí s koncem bodu
-    boxes = boxes.filter(b => b.solid || now - b.spawnTime < BOX_LIFESPAN);
+    boxes = boxes.filter(b => b.solid || gameClock - b.spawnTime < BOX_LIFESPAN);
   }
 
   // Odraz od PEVNÉ ZDI ve směru, kde se míček se zdí překrývá méně.
@@ -1266,7 +1281,7 @@
     const paddle = hitterPaddle();
     paddle.h = Math.min(Math.max(Math.round(paddle.h * factor), PADDLE_MIN_H), PADDLE_MAX_H);
     clampPaddleY(paddle);
-    paddle.sizeEffectExpiry = performance.now() + durationMs;
+    paddle.sizeEffectExpiry = gameClock + durationMs;
     const label = lastHitBy === 'right' ? `${text} →` : `← ${text}`;
     addTextEffect(label, at.x, at.y, color);
   }
@@ -1342,9 +1357,9 @@
     return BOX_EFFECTS[effect](ball, box, { x: box.x + BOX_SIZE / 2, y: box.y + BOX_SIZE / 2 });
   }
 
-  function resetExpiredPaddleSizes(now) {
+  function resetExpiredPaddleSizes() {
     [player, right].forEach(paddle => {
-      if (paddle.sizeEffectExpiry && now >= paddle.sizeEffectExpiry) {
+      if (paddle.sizeEffectExpiry && gameClock >= paddle.sizeEffectExpiry) {
         paddle.h = PADDLE_H;
         clampPaddleY(paddle);
         paddle.sizeEffectExpiry = null;
@@ -1353,7 +1368,7 @@
   }
 
   function addTextEffect(text, x, y, color) {
-    textEffects.push({ text, x, y, color, life: TEXT_EFFECT_FRAMES, maxLife: TEXT_EFFECT_FRAMES });
+    textEffects.push({ text, x, y, color, life: TEXT_EFFECT_STEPS, maxLife: TEXT_EFFECT_STEPS });
   }
 
   // ─── Vykreslení ───────────────────────────────────────────────────────────
@@ -1459,7 +1474,7 @@
     }
   }
 
-  function drawBoxes(now) {
+  function drawBoxes() {
     boxes.forEach(box => {
       if (box.solid) {
         // PEVNÁ ZEĎ – plný bílý blok
@@ -1468,10 +1483,10 @@
         return;
       }
 
-      const remaining = BOX_LIFESPAN - (now - box.spawnTime);
+      const remaining = BOX_LIFESPAN - (gameClock - box.spawnTime);
       let alpha = 1;
       if (remaining < BOX_BLINK_AT) {
-        alpha = reduceMotion.matches ? 0.85 : 0.25 + 0.75 * Math.abs(Math.sin(now / 160 * Math.PI));
+        alpha = reduceMotion.matches ? 0.85 : 0.25 + 0.75 * Math.abs(Math.sin(gameClock / 160 * Math.PI));
       }
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -1488,7 +1503,7 @@
   function drawTextEffects() {
     textEffects.forEach(e => {
       const progress = 1 - e.life / e.maxLife;
-      const alpha    = e.life < TEXT_FADE_FRAMES ? e.life / TEXT_FADE_FRAMES : 1;
+      const alpha    = e.life < TEXT_FADE_STEPS ? e.life / TEXT_FADE_STEPS : 1;
       const y        = e.y - progress * TEXT_RISE_PX;
       ctx.save();
       ctx.globalAlpha  = alpha;
@@ -1523,7 +1538,7 @@
       balls.forEach(b => ctx.fillRect(b.x, b.y, BALL_SIZE, BALL_SIZE));
 
       if (state === STATE.PLAYING) {
-        drawBoxes(now);
+        drawBoxes();
         drawTextEffects();
       } else {
         drawMessage([isTouch ? 'ŤUKNI PRO START' : 'STISKNI MEZERNÍK PRO START']);
@@ -1543,26 +1558,49 @@
   }
 
   // ─── Hlavní smyčka ────────────────────────────────────────────────────────
+  // V každém snímku hra odehraje tolik herního času, kolik ho od minulého snímku uběhlo —
+  // na displeji 144 Hz tak běží stejně rychle jako na 60 Hz, jen s menšími díly kroku.
+  // Čas se odehrává po dílech nejvýš jednoho kroku (míček tak při pomalém kreslení nepřeskočí
+  // pálku) a po záseku nebo návratu ze skryté záložky se dožene jen pár kroků.
+  let lastFrameAt = null; // čas minulého snímku
+
+  // Kolik kroků hry (i necelých) uběhlo od minulého snímku.
+  function stepsSinceLastFrame(now) {
+    const elapsedMs = lastFrameAt === null ? STEP_MS : now - lastFrameAt;
+    lastFrameAt = now;
+    return Math.min(elapsedMs / STEP_MS, MAX_STEPS_PER_FRAME);
+  }
+
+  // Odehraje díl kroku hry (stepPart ≤ 1): pálky, míčky, krabice a jejich efekty.
+  function stepGame(stepPart) {
+    if (state === STATE.PLAYING) {
+      gameClock += STEP_MS * stepPart;
+      movePlayerPaddles(stepPart);
+      if (gameMode === MODE.SOLO) updateAI(stepPart);
+      updateBalls(stepPart);
+      // Padl-li teď gól, hřiště je už uklizené — nová krabice by přešla do dalšího bodu.
+      if (state === STATE.PLAYING) {
+        trySpawnBox();
+        removeExpiredBoxes();
+        checkBoxCollisions();
+        resetExpiredPaddleSizes();
+        textEffects.forEach(e => { e.life -= stepPart; });
+        textEffects = textEffects.filter(e => e.life > 0);
+      }
+    } else if (state === STATE.READY) {
+      movePlayerPaddles(stepPart);
+    }
+  }
+
   function loop(now) {
     updateRotate();
     syncMobileUI();
-    if (state === STATE.PLAYING && !rotateActive) {
-      movePaddleWithP2Keys();
-      if (gameMode === MODE.MULTI) movePaddleWithP1Keys();
-      else                         updateAI();
-      updateBalls();
-      // Padl-li v tomhle snímku gól, hřiště je už uklizené — nová krabice by přešla do dalšího bodu.
-      if (state === STATE.PLAYING) {
-        trySpawnBox(now);
-        removeExpiredBoxes(now);
-        checkBoxCollisions();
-        resetExpiredPaddleSizes(now);
-        textEffects.forEach(e => e.life--);
-        textEffects = textEffects.filter(e => e.life > 0);
-      }
-    } else if (state === STATE.READY && !rotateActive) {
-      movePaddleWithP2Keys();
-      if (gameMode === MODE.MULTI) movePaddleWithP1Keys();
+    let stepsLeft = stepsSinceLastFrame(now);
+    // na výšku hra stojí (výzva k otočení); čas, který přitom uběhne, propadne
+    while (!rotateActive && stepsLeft > 0) {
+      const stepPart = Math.min(stepsLeft, 1);
+      stepGame(stepPart);
+      stepsLeft -= stepPart;
     }
     draw(now);
     requestAnimationFrame(loop);
@@ -1695,18 +1733,25 @@
   function fullscreenAvailable() {
     return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
   }
+  function fullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement;
+  }
   function toggleFullscreen() {
     const el = document.documentElement;
-    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
     try {
-      if (fsEl) {
-        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-      } else {
-        (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
-        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
-      }
+      if (fullscreenElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
     } catch (e) { /* nepodporováno */ }
   }
+  // Zámek na šířku prohlížeč povolí jen v zapnuté celé obrazovce a ta se zapíná
+  // asynchronně — žádá se o něj proto až po jejím zapnutí, ne hned se žádostí o ni.
+  function lockLandscapeInFullscreen() {
+    if (fullscreenElement() && screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(() => { /* zařízení zámek neumí */ });
+    }
+  }
+  document.addEventListener('fullscreenchange', lockLandscapeInFullscreen);
+  document.addEventListener('webkitfullscreenchange', lockLandscapeInFullscreen);
   function showIosFullscreenHint() {
     const t = document.createElement('div');
     t.className = 'ios-fs-toast';

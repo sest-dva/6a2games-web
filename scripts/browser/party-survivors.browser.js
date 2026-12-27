@@ -3,10 +3,11 @@
 // hrdiny (zpomalení, dým, vajgly, chcaní, lahváč), žebříček, smrt, celá obrazovka a výzva k otočení.
 // Co se děje ve hře, čtou testy přímo ze scén Phaseru (window.__psGame).
 'use strict';
-/* global window, document, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
+/* global window, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
 const assert = require('node:assert/strict');
 const { describe } = require('node:test');
 const { browserTest } = require('./browser-test');
+const { recordOrientationLocks, waitForOrientationLocks } = require('./orientation-lock');
 const { MOBILE_LANDSCAPE, PC } = require('./site');
 
 const GAME_PATH = 'games/party-survivors/partysurvivors.html';
@@ -754,20 +755,12 @@ describe('Party Survivors', { concurrency: 2 }, () => {
 
   browserTest('zámek na šířku se žádá až v zapnuté celé obrazovce', ON_MOBILE, async page => {
     await openSceneFromMenu(page, 'Settings');
-    await page.evaluate(() => {
-      // Chrome na počítači zámek odmítá; náhrada jen zapíše, jestli už byla celá obrazovka zapnutá
-      window.lockRequests = [];
-      window.screen.orientation.lock = orientation => {
-        window.lockRequests.push({ orientation, isFullscreen: document.fullscreenElement !== null });
-        return Promise.resolve();
-      };
-    });
+    await recordOrientationLocks(page);
     const button = await findButtonOnScreen(page, 'Settings', FULLSCREEN_BUTTON);
 
     await page.touchscreen.tap(button.x, button.y);
-    await page.waitForFunction(() => document.fullscreenElement !== null && window.lockRequests.length > 0);
 
-    assert.deepEqual(await page.evaluate(() => window.lockRequests), [{ orientation: 'landscape', isFullscreen: true }]);
+    assert.deepEqual(await waitForOrientationLocks(page), [{ orientation: 'landscape', isFullscreen: true }]);
   });
 
   browserTest('otočení mobilu na výšku hru pozastaví a ukáže výzvu', ON_MOBILE, async page => {

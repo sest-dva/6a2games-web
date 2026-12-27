@@ -65,6 +65,13 @@ pong/
 
 ## Gotchas
 
+- **Herní čas se měří v krocích** (`STEP_MS`, hlavní smyčka): rychlosti pálek a míčku jsou
+  „za krok" a délky nápisů v krocích. V každém snímku se odehraje tolik (i necelých) kroků,
+  kolik času uběhlo, takže na 144 Hz je hra stejně rychlá jako na 60 Hz — nový pohyb proto
+  násobit dílem kroku (`stepPart`). Časy krabic a trvání větší/menší pálky se měří **herními
+  hodinami** `gameClock`, které tikají jen při výměně; v pauze ani na výšku neběží a ze skryté
+  záložky se dožene jen pár kroků (`MAX_STEPS_PER_FRAME`). Nový časovač ve hře proto počítat
+  z `gameClock`, ne ze skutečného času.
 - **Pojmenování pálek:** levá pálka je `player`, pravá `right`. Proti počítači hráč ovládá levou
   pálku klávesami **`p2Up`/`p2Down`** (šipky, `movePaddleWithP2Keys()`); ve dvou hýbou klávesy p2
   pravou pálkou a levou klávesy `p1` (`movePaddleWithP1Keys()`).

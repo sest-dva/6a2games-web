@@ -1,11 +1,13 @@
 // Pong: odraz od počítače, konec zápasu a odveta, návrat do menu, česká klávesnice, nastavení
-// kláves, komu patří efekt krabice, šetření dat, mobilní závěrečná obrazovka a pauza na výšku.
+// kláves, rychlost hry na rychlém displeji, čas krabic, šetření dat, mobilní závěrečná obrazovka,
+// pauza na výšku a celá obrazovka.
 // Čas stojí a posouvá ho jen test, náhoda je pevná — zápas proběhne za chvilku a vždy stejně.
 'use strict';
 /* global window, document, CanvasRenderingContext2D, KeyboardEvent -- funkce předané do stránky běží v prohlížeči */
 const assert = require('node:assert/strict');
 const { describe } = require('node:test');
 const { browserTest } = require('./browser-test');
+const { recordOrientationLocks, waitForOrientationLocks } = require('./orientation-lock');
 const { MOBILE_LANDSCAPE, PC } = require('./site');
 
 // Herní čas, který test nechá uběhnout
@@ -14,13 +16,22 @@ const TO_PADDLE_AND_BACK_MS = 2500; // míček doletí k pálce vpravo a kus zp�
 const PADDLE_ESCAPE_MS = 2000;      // pálka dojede od středu k okraji
 const POINT_MS = 4000;              // výměna, kterou nikdo nevrací, i s gólem
 const END_SCREEN_MS = 1000;         // hra ukazuje závěrečnou obrazovku se zpožděním
-const FIRST_BOX_MS = 3000;          // první krabice smí vzniknout až po téhle době od podání
+const FIRST_BOX_MS = 3000;          // první krabice smí vzniknout až po téhle době hry od podání
+// Totéž bez toho, co se odehrálo před měřením (podání, pár kroků dohnaných po skoku času, překreslení).
+const BOX_NOT_BEFORE_MS = FIRST_BOX_MS - 300;
+// Míček, který nikdo nevrací, doletí od podání za čáru za necelé dvě sekundy.
+const UNRETURNED_GOAL_MS = { min: 1500, max: 2100 };
+const BALL_SAMPLE_MS = 300;         // úsek letu míčku, ve kterém se sleduje poloha snímek po snímku
+const BALL_SIDE_PX = 12;            // míček je jediný čtverec téhle velikosti, který hra kreslí
 
-// Pevná hodnota Math.random pro test krabice: podává pravý hráč, doleva a skoro rovně, krabice
-// vznikne přímo v cestě míčku a padne z ní MENŠÍ PLOŠINA.
-const FIXED_RANDOM_BOX_ON_SERVE_PATH = 0.45;
-// Šipka u nápisu ukazuje k hráči, kterému efekt patří — tady k pravému, který podával.
-const SHRINK_FOR_RIGHT_PLAYER = 'MENŠÍ PLOŠINA →';
+// Displej se 144 snímky za sekundu kreslí zhruba po 7 ms; běžný (a hodiny testu) po 16 ms.
+const FAST_DISPLAY_FRAME_MS = 7;
+
+// Pevná hodnota Math.random pro test krabic: podává pravý hráč, doleva a skoro rovně, levá pálka
+// míček vrátí — výměna tak trvá dost dlouho na to, aby vznikla první krabice.
+const FIXED_RANDOM_RETURNED_SERVE = 0.45;
+// Nápisy efektů krabic (README hry, Mystery boxy)
+const BOX_EFFECT_LABEL = /RYCHLEJI|OBRAT|ROZDVOJENÍ|PLOŠINA|ZMĚNA SMĚRU|PEVNÁ ZEĎ/;
 
 const PAGE_OPENED_AT = new Date('2027-01-01T12:00:00Z');
 const TIME_STOPPED_AT = new Date('2027-01-01T13:00:00Z');
@@ -36,20 +47,32 @@ const VOICE_CLIP = /\/games\/pong\/sounds\//;
 
 async function controlTimeAndChance(page) {
   await page.clock.install({ time: PAGE_OPENED_AT });
-  await page.addInitScript(() => {
+  await page.addInitScript(ballSide => {
     Math.random = () => 0.7; // první míček letí doprava a šikmo dolů, mimo stojící pálku
-    // Skóre a menu jsou jen nakreslené na plátně — čte se text posledního snímku.
-    const { clearRect, fillText } = CanvasRenderingContext2D.prototype;
+    // Skóre, menu a krabice jsou jen nakreslené na plátně — čte se text a počet obrázků
+    // posledního snímku (jediný obrázek, který hra na plátno kreslí, je krabice).
+    const { clearRect, fillText, drawImage, fillRect } = CanvasRenderingContext2D.prototype;
     window.drawnTexts = [];
+    window.drawnBoxes = 0;
+    window.ballXs = []; // vodorovná poloha míčku v každém snímku od začátku (nemaže se)
     CanvasRenderingContext2D.prototype.clearRect = function (...args) {
       window.drawnTexts = [];
+      window.drawnBoxes = 0;
       clearRect.apply(this, args);
     };
     CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
       window.drawnTexts.push(text);
       fillText.call(this, text, ...args);
     };
-  });
+    CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+      window.drawnBoxes++;
+      drawImage.apply(this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+      if (width === ballSide && height === ballSide) window.ballXs.push(x);
+      fillRect.call(this, x, y, width, height);
+    };
+  }, BALL_SIDE_PX);
 }
 
 /** Scénář dostane i seznam adres všech souborů, o které stránka od začátku požádala. */
@@ -91,6 +114,27 @@ async function waitForRequests(requestedUrls, isDone) {
 
 const readTexts = page => page.evaluate(() => window.drawnTexts);
 
+// Vznikla už krabice? Buď na hřišti leží, nebo ji míček právě trefil a svítí nápis jejího efektu
+// (krabice, která vznikne přímo pod míčkem, se nestihne ani nakreslit).
+async function hasBoxAppeared(page) {
+  const { boxes, texts } = await page.evaluate(() => ({ boxes: window.drawnBoxes, texts: window.drawnTexts }));
+  return boxes > 0 || texts.some(text => BOX_EFFECT_LABEL.test(text));
+}
+
+// Hraje po malých kouscích času, dokud nevznikne krabice; vrátí, jak dlouho to trvalo.
+async function playUntilBoxAppears(page) {
+  for (let playedMs = 0; playedMs < POINT_MS; playedMs += REDRAW_MS) {
+    if (await hasBoxAppeared(page)) return playedMs;
+    await page.clock.runFor(REDRAW_MS);
+  }
+  throw new Error('Krabice nevznikla.');
+}
+
+// Displej s vyšší frekvencí: další snímek přijde dřív než na běžném.
+const useFastDisplay = page => page.evaluate(frameMs => {
+  window.requestAnimationFrame = callback => window.setTimeout(() => callback(window.performance.now()), frameMs);
+}, FAST_DISPLAY_FRAME_MS);
+
 // Při zápase se kreslí nejdřív obě skóre: levý hráč, pravý hráč.
 const readScore = async page => (await readTexts(page)).slice(0, 2).join(':');
 
@@ -120,11 +164,11 @@ async function playPoint(page) {
   await page.clock.runFor(POINT_MS);
 }
 
-// Posouvá čas po snímcích, dokud nepadne gól; vrátí se hned po něm.
+// Posouvá čas po malých kouscích, dokud nepadne gól; hned po něm vrátí, jak dlouho to trvalo.
 async function runUntilGoal(page) {
-  for (let elapsed = 0; elapsed < POINT_MS; elapsed += REDRAW_MS) {
+  for (let elapsedMs = REDRAW_MS; elapsedMs <= POINT_MS; elapsedMs += REDRAW_MS) {
     await page.clock.runFor(REDRAW_MS);
-    if (await readScore(page) !== '0:0') return;
+    if (await readScore(page) !== '0:0') return elapsedMs;
   }
   throw new Error('Gól nepadl.');
 }
@@ -223,18 +267,52 @@ describe('Pong', { concurrency: 2 }, () => {
     assert.equal(await readBindingLabel(page, 'p1Down'), 'W');
   });
 
-  pongTest('zmenšení pálky z krabice trefené před prvním odrazem dostane ten, kdo podával', PC, async page => {
-    await page.evaluate(value => { Math.random = () => value; }, FIXED_RANDOM_BOX_ON_SERVE_PATH);
+  pongTest('na displeji s vyšší frekvencí letí míček stejně rychle jako na běžném', PC, async page => {
+    await useFastDisplay(page);
+    await startTwoPlayerMatch(page, 1);
+    await holdRightPaddleAtTop(page);
+    await press(page, ' ');
+
+    const goalAfterMs = await runUntilGoal(page);
+
+    assert.ok(goalAfterMs > UNRETURNED_GOAL_MS.min && goalAfterMs < UNRETURNED_GOAL_MS.max, `gól padl po ${goalAfterMs} ms`);
+  });
+
+  pongTest('na běžném displeji letí míček, který nikdo nevrací, za čáru necelé dvě sekundy', PC, async page => {
+    await startTwoPlayerMatch(page, 1);
+    await holdRightPaddleAtTop(page);
+    await press(page, ' ');
+
+    const goalAfterMs = await runUntilGoal(page);
+
+    assert.ok(goalAfterMs > UNRETURNED_GOAL_MS.min && goalAfterMs < UNRETURNED_GOAL_MS.max, `gól padl po ${goalAfterMs} ms`);
+  });
+
+  pongTest('na displeji s vyšší frekvencí se letící míček posune v každém snímku', PC, async page => {
+    await useFastDisplay(page);
+    await startTwoPlayerMatch(page, 1);
+    await press(page, ' ');
+    const framesBefore = await page.evaluate(() => window.ballXs.length);
+
+    await page.clock.runFor(BALL_SAMPLE_MS);
+
+    const ballXs = (await page.evaluate(() => window.ballXs)).slice(framesBefore);
+    const framesWithoutMove = ballXs.filter((x, frame) => frame > 0 && x <= ballXs[frame - 1]).length;
+    assert.ok(ballXs.length > BALL_SAMPLE_MS / FAST_DISPLAY_FRAME_MS / 2, `snímků s míčkem: ${ballXs.length}`);
+    assert.equal(framesWithoutMove, 0);
+  });
+
+  pongTest('čas, kdy hra nekreslila, se krabicím nepočítá — první vznikne až po třech sekundách hry', PC, async page => {
+    await page.evaluate(value => { Math.random = () => value; }, FIXED_RANDOM_RETURNED_SERVE);
     await startTwoPlayerMatch(page, 1);
     await press(page, ' ');
 
-    // fastForward přeskočí čas bez snímků, jako když se hned po podání zavře notebook. Krabice tak
-    // vznikne dřív, než míček doletí k pálce.
+    // fastForward přeskočí čas bez snímků, jako když se hned po podání zavře notebook
     await page.clock.fastForward(FIRST_BOX_MS);
     await page.clock.runFor(REDRAW_MS);
+    assert.equal(await hasBoxAppeared(page), false, 'krabice vznikla za čas, kdy se nehrálo');
 
-    const texts = await readTexts(page);
-    assert.ok(texts.includes(SHRINK_FOR_RIGHT_PLAYER), texts.join(' | '));
+    assert.ok(await playUntilBoxAppears(page) >= BOX_NOT_BEFORE_MS);
   });
 
   pongTest('stránka hlasy nestahuje dřív než zápas a zápas stáhne jen dvě fotky na konec', PC, async (page, requestedUrls) => {
@@ -259,6 +337,16 @@ describe('Pong', { concurrency: 2 }, () => {
     assert.equal(await page.locator('#end-overlay').isVisible(), true);
     assert.equal(await page.locator('#end-restart').isVisible(), false);
     assert.equal(await page.locator('#end-touch-actions').isVisible(), true);
+  });
+
+  // Bez řízených hodin: celá obrazovka se zapíná ve skutečném čase.
+  browserTest('zámek na šířku se žádá až v zapnuté celé obrazovce', { device: MOBILE_LANDSCAPE, path: PONG_PATH }, async page => {
+    await recordOrientationLocks(page);
+    await page.locator('#tm-options').getByRole('button', { name: 'Nastavení', exact: true }).tap();
+
+    await page.locator('#settings-fullscreen').tap();
+
+    assert.deepEqual(await waitForOrientationLocks(page), [{ orientation: 'landscape', isFullscreen: true }]);
   });
 
   pongTest('na mobilu zápas spustí ťukání, na výšku se pozastaví a na šířku pokračuje', MOBILE_LANDSCAPE, async page => {
