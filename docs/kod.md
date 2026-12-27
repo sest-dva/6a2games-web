@@ -217,6 +217,10 @@ nevymýšlej nálezy.
   a podklady mimo git.
 - Těžké běhy (`npm run check`, simulace, kontrola rozbitím) v popředí s dostatečným časovým
   limitem a po jednom — na pozadí je systém při nedostatku paměti ukončí uprostřed.
+- Dočasná kopie pro kontrolu rozbitím: `git worktree add --detach <dočasná složka> HEAD`, do ní
+  propojení (junction) na `node_modules` z repa a zkopírované testy. Před `git worktree remove`
+  propojení nejdřív zrušit (`cmd /c rmdir <kopie>\node_modules`) — jinak hrozí, že mazání projde
+  do skutečných `node_modules`.
 
 ## Soubory prošlé revizí čitelnosti
 
