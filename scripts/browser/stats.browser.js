@@ -45,21 +45,31 @@ const hideAutomation = page => page.addInitScript(() => {
   Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
 });
 
+// Test může skončit uprostřed načítání stránky. Odpověď, která dorazí až po jejím zavření,
+// už není komu dát; bez tohohle by její chyba shodila celý běh testů, i když všechny prošly.
+const answerWhileOpen = (page, answer) => async route => {
+  try {
+    await answer(route);
+  } catch (err) {
+    if (!page.isClosed()) throw err;
+  }
+};
+
 /** Stránka na ostré adrese; scénář dostane i databázi, do které server zapisuje. */
 function statsTest(name, { device, path }, scenario) {
   let db;
   const beforeLoad = async (page, site) => {
     db = await createDatabase();
     await hideAutomation(page);
-    await page.route(WEB + '**', async route => {
+    await page.route(WEB + '**', answerWhileOpen(page, async route => {
       const { pathname } = new URL(route.request().url());
       await route.fulfill({ response: await route.fetch({ url: site.baseUrl + pathname.slice(1) }) });
-    });
-    await page.route(SERVER + '**', async route => {
+    }));
+    await page.route(SERVER + '**', answerWhileOpen(page, async route => {
       const request = route.request();
       const record = { url: request.url(), method: request.method(), headers: await request.allHeaders(), body: request.postData() };
       await route.fulfill({ status: await callServer(record, db, LIVE_ORIGINS) });
-    });
+    }));
   };
   browserTest(name, { device, path: WEB + path, beforeLoad }, page => scenario(page, db));
 }

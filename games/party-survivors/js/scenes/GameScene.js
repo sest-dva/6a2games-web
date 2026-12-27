@@ -617,6 +617,10 @@ window.GameScene = class GameScene extends Phaser.Scene {
   fireProjectile(cfg) {
     const p = this.projectiles.get(this.player.x, this.player.y, cfg.texture);
     if (!p) return;
+    // Pool: recyklované střele zůstává textura i tělo té předchozí — vajgl by bez
+    // tohohle vypadal a zasahoval jako obláček dýmu a naopak.
+    p.setTexture(cfg.texture);
+    p.body.setSize(); // bez rozměrů = podle nové textury
     this.revive(p, this.player.x, this.player.y);
     p.setDepth(8);
     p.dmg = cfg.dmg;
@@ -973,8 +977,8 @@ window.GameScene = class GameScene extends Phaser.Scene {
     const attack = this.bossAttackDef('meleeswing');
     const range = attack.swingRange, half = Phaser.Math.DegToRad(attack.swingAngle / 2);
     const dir = Phaser.Math.Angle.Between(boss.x, boss.y, this.player.x, this.player.y);
-    // telegraf: náznak zásahové výseče + lehký otřes (varování)
-    this.fxCone(dir, half, range, 0xff9100);
+    // telegraf: zásahová výseč po celý náběh + lehký otřes (varování)
+    this.fxSwingWarning(boss, dir, half, range, attack.windupMs);
     this.cameras.main.shake(120, 0.003);
     this.time.delayedCall(attack.windupMs, () => {
       // klíč-freeze sebraný během náběhu švih zruší, stejně jako zmražení bossové nezačnou nový
@@ -1003,13 +1007,15 @@ window.GameScene = class GameScene extends Phaser.Scene {
     });
   }
 
-  // Schýza — hypnóza hrdinu zmrazí a zraní; fialový záblesk trvá celé omráčení
+  // Schýza — hypnóza hrdinu zmrazí a zraní; hrdina zůstane fialový po celé omráčení.
+  // Obrazovka blikne vždy (útok proběhl), i když ho nesmrtelný hrdina ustojí.
   bossHypnosis(boss) {
     const attack = this.bossAttackDef('hypnosis');
+    this.cameras.main.flash(300, 120, 40, 200);
+    if (this.gameTime < this.immortalUntil) return; // klíč-nesmrtelnost chrání i před omráčením
     this.playerStunUntil = this.gameTime + attack.stunMs;
     this.hitPlayer(boss.dmg * attack.dmgMult);
     this.flashPlayer(PS.COLORS.purple, attack.stunMs);
-    this.cameras.main.flash(300, 120, 40, 200);
   }
 
   // ---------- XP a level-up ----------
@@ -1501,6 +1507,28 @@ window.GameScene = class GameScene extends Phaser.Scene {
     g.fillStyle(color, 0.3);
     g.fillCircle(x, y, r);
     this.tweens.add({ targets: g, alpha: 0, duration: 250, onComplete: () => g.destroy() });
+  }
+
+  // Varování před švihem bosse: výseč, kterou švih zasáhne. Sílí po celý náběh a drží se
+  // bosse — ten se během náběhu hýbe a švih vyjde z místa, kde bude právě stát.
+  fxSwingWarning(boss, dir, halfAngle, range, durationMs) {
+    const g = this.add.graphics({ x: boss.x, y: boss.y }).setDepth(7);
+    g.fillStyle(0xff9100, 0.45);
+    g.slice(0, 0, range, dir - halfAngle, dir + halfAngle, false);
+    g.fillPath();
+    const warning = this.tweens.add({
+      targets: g, alpha: { from: 0.4, to: 1 }, duration: durationMs,
+      onUpdate: () => {
+        // padne-li boss nebo zmrzne, švih nepřijde (bossSwing) — varování zhasne s ním
+        if (!boss.active || this.gameTime < this.freezeUntil) {
+          warning.stop();
+          g.destroy();
+          return;
+        }
+        g.setPosition(boss.x, boss.y);
+      },
+      onComplete: () => g.destroy(),
+    });
   }
 
   // ----- signature efekty útoků (každý jiný, 1 graphics/aktivace = levné) -----

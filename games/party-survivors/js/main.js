@@ -24,18 +24,33 @@
 
   function start() {
     if (window.__psGame) return;
+    // před vznikem hry a v zachytávací fázi, ať běží dřív než posluchače Phaseru
+    window.addEventListener('keydown', dropHandledKeyEvents, true);
+    window.addEventListener('keyup', dropHandledKeyEvents, true);
     window.__psGame = new Phaser.Game(config);
     setupMobile();
   }
 
-  // Mobil: třída pro CSS, odemčení audia po prvním doteku, pauza při otočení
-  // na výšku (#rotate překryv řeší CSS @media). Vše neškodné na PC.
+  // Obejití chování Phaseru: při každé události kláves projde celou frontu z tohoto snímku
+  // znovu a pozná jen opakování té poslední. Když se do snímku sejdou tři a víc událostí
+  // (zásek počítače), ty starší by proběhly podruhé — písmeno ve jménu by se zdvojilo, pauza
+  // by se hned zase vypnula. Fronta se proto před každou novou událostí vyprázdní; Phaser
+  // události vyřizuje hned, jak přijdou, takže v ní nic nevyřízeného není.
+  function dropHandledKeyEvents() {
+    const game = window.__psGame;
+    if (game) game.input.keyboard.queue.length = 0;
+  }
+
+  // Mobil: třída pro CSS, odemčení audia po prvním doteku, zámek na šířku v celé
+  // obrazovce, pauza při otočení na výšku (#rotate překryv řeší CSS @media). Vše neškodné na PC.
   function setupMobile() {
     if (PS.isTouch) {
       document.documentElement.classList.add('touch');
       window.addEventListener('contextmenu', e => e.preventDefault());
     }
     window.addEventListener('pointerdown', () => { if (PS.Audio) PS.Audio.ensure(); }, { once: true });
+    // celá obrazovka se zapíná asynchronně; zámek na šířku jde až v ní
+    window.__psGame.scale.on(Phaser.Scale.Events.ENTER_FULLSCREEN, PS.lockLandscape);
 
     // #rotate „otoč na šířku" se ukazuje JEN během hry (běží HUD) a jen na výšku;
     // v menu (HUD neběží) se nikdy nezobrazí — menu jdou na výšku i na šířku.

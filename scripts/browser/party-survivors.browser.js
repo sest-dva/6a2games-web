@@ -1,9 +1,9 @@
-// Party Survivors: cesta z menu do hry, pauza a nastavení z ní, výběr vylepšení, Runda panclů,
-// barva zasažených nepřátel, ring kolem bosse a útoky bossů, zpomalení a dým, žebříček, smrt
-// a výzva k otočení.
+// Party Survivors: cesta z menu do hry, zadání jména, pauza a nastavení z ní, výběr vylepšení,
+// Runda panclů a šipka k ní, barva zasažených nepřátel, ring kolem bosse a útoky bossů, útoky
+// hrdiny (zpomalení, dým, vajgly, chcaní, lahváč), žebříček, smrt, celá obrazovka a výzva k otočení.
 // Co se děje ve hře, čtou testy přímo ze scén Phaseru (window.__psGame).
 'use strict';
-/* global window, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
+/* global window, document, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
 const assert = require('node:assert/strict');
 const { describe } = require('node:test');
 const { browserTest } = require('./browser-test');
@@ -12,28 +12,60 @@ const { MOBILE_LANDSCAPE, PC } = require('./site');
 const GAME_PATH = 'games/party-survivors/partysurvivors.html';
 const ON_PC = { device: PC, path: GAME_PATH };
 const ON_MOBILE = { device: MOBILE_LANDSCAPE, path: GAME_PATH };
+const { width: MOBILE_LONG_SIDE, height: MOBILE_SHORT_SIDE } = MOBILE_LANDSCAPE.viewport;
+const ON_MOBILE_PORTRAIT = {
+  device: { ...MOBILE_LANDSCAPE, viewport: { width: MOBILE_SHORT_SIDE, height: MOBILE_LONG_SIDE } },
+  path: GAME_PATH,
+};
 
+// ----- pauza, klávesy, menu -----
 const PAUSE_CHECK_MS = 400;   // dost na to, aby se posunul čas hry, která stát neměla
-const HIT_FLASH_DONE_MS = 300; // záblesk po zásahu (bílý u nepřítele, červený u hráče) už odezněl
 const KEY_LISTEN_GUARD_MS = 150; // nastavení ignoruje klávesu hned po Enteru, kterým se začalo čekat
-const PAUSE_KEY = 'p';
-const LEVEL_1_STRENGTH = 1;
-const LEVEL_2_STRENGTH = 6;   // síla, od které je nepřítel druhé úrovně (zabarvený)
+// Klávesy pro události podstrčené stránce naráz (pressKeysInOneFrame); skutečný stisk stačí znakem.
+const KEY = {
+  a: { key: 'a', code: 'KeyA', keyCode: 65 },
+  b: { key: 'b', code: 'KeyB', keyCode: 66 },
+  c: { key: 'c', code: 'KeyC', keyCode: 67 },
+  pause: { key: 'p', code: 'KeyP', keyCode: 80 },
+};
+const PAUSE_KEY = KEY.pause.key;
 const SETTINGS_ROW = { pause: 4 }; // pořadí řádků v nastavení kláves
 const MENU_ITEM = { settings: 2, leaderboard: 3 }; // pořadí položek hlavního menu
+const FULLSCREEN_BUTTON = 'CELÁ OBRAZOVKA';
 
+// ----- nepřátelé a zásahy -----
+const HIT_FLASH_DONE_MS = 300; // záblesk po zásahu (bílý u nepřítele, červený u hráče) už odezněl
+const LEVEL_1_STRENGTH = 1;
+const LEVEL_2_STRENGTH = 6;   // síla, od které je nepřítel druhé úrovně (zabarvený); vydrží víc ran
+const SLOW = { pct: 0.3, longSec: 2, shortSec: 0.5 };
+
+// ----- bossové -----
 // Ring kolem bosse: tři nepřátelé seskupení po jedné straně hráče a jeden skoro naproti; do ringu
 // se smějí posunout jen o kus, ne jinam po kruhu.
 const RING_TEST_ANGLES = [-0.2, 0, 0.2, -2.8];
 const RING_TEST_DISTANCE = 200;
 const RING_ANGLE_TOLERANCE = 0.2; // radiány, zhruba dva sousední sloty
-
 const SWING_DISTANCE = 100;       // Churaq stojí tak blízko, že by ho švih zasáhl
 const SWING_DAMAGE = 10;          // libovolné nenulové poškození; test hlídá, že žádné nedopadne
 const SWING_LANDED_MS = 1100;     // náběh švihu (GameScene.bossSwing) i s rezervou
-const SLOW = { pct: 0.3, longSec: 2, shortSec: 0.5 };
-const STEEP_ATTACK = 'list';      // útok se strmějším růstem poškození než ostatní (dmgPerLevel v data.js)
+const SWING_WARNING_CHECK_MS = 400; // uprostřed náběhu švihu: krátký záblesk efektu by už zhasl
 
+// ----- útoky hrdiny -----
+const STEEP_ATTACK = 'list';      // útok se strmějším růstem poškození než ostatní (dmgPerLevel v data.js)
+const DOUBLE_BEAM = { attack: 'chcani', perk: 'dvojity' };
+// vzdálenosti nepřátel od hrdiny: tři na dosah proudu a jeden mimo něj, ale pořád v dosahu míření
+const BEAM_TARGET = { nearPx: 50, behindNearPx: 60, otherSidePx: 70, outOfReachPx: 300 };
+const BOTTLE_ATTACK = 'lahvac';
+const BOTTLE_THROW_PX = 200;
+const SLOW_MOTION = 0.25;         // animace čtyřikrát pomaleji = čtyřikrát víc snímků na jeden let
+const ROTATION_TOLERANCE = 0.15;  // radiány; natočení je za polohou o snímek pozadu a snímky nejsou stejně dlouhé
+
+// ----- šipka k Rundě -----
+const RUNDA_JUST_OFF_SCREEN = 1.05; // násobek vzdálenosti od středu k okraji bezpečné oblasti
+const CROPPED_LEFT_PX = 400;        // o tolik je obraz v testu oříznutý jen zleva
+const RUNDA_IN_CROPPED_PART_PX = 300; // vodorovná poloha Rundy na obrazovce, v oříznuté části
+
+// ----- žebříček -----
 const LEADERBOARD_URL = 'https://party-survivors-lb.6a2.workers.dev/leaderboard';
 const SLOW_ANSWER_MS = 500; // žebříček odpoví až po návratu na obrazovku
 const SAMPLE_SCORE = { rank: 1, name: 'PEPA', time: 600, hero: 'Kaar', date: Date.UTC(2027, 0, 1) };
@@ -55,8 +87,7 @@ async function waitTwoFrames(page) {
   await page.waitForFunction(before => window.__psGame.loop.frame > before + 1, frame);
 }
 
-// Každou událost klávesy nechá hru zpracovat ve vlastním snímku: víc událostí v jednom
-// snímku Phaser projde opakovaně a na zatíženém počítači by se stisk zdvojil.
+// Stisk i puštění klávesy nechá hru odbavit ve vlastním snímku, než test pokračuje.
 async function pressKey(page, key) {
   await page.keyboard.down(key);
   await waitTwoFrames(page);
@@ -147,6 +178,73 @@ async function callTwiceInOneFrame(page, sceneKey, method, firstArg, secondArg) 
   }, { key: sceneKey, name: method, args: [firstArg, secondArg] });
   await waitTwoFrames(page);
 }
+
+// Tři a víc kláves, než hra stihne odbavit po jedné (zásek počítače): přijdou v jednom snímku.
+// Playwright by je mohl rozložit do víc snímků, proto je stránka dostane naráz v jedné úloze.
+const pressKeysInOneFrame = (page, keys) => page.evaluate(pressed => {
+  pressed.forEach(keyInit => window.dispatchEvent(new window.KeyboardEvent('keydown', keyInit)));
+}, keys);
+
+// Přeskočí menu rovnou na jinou obrazovku (Name, Settings…).
+async function openSceneFromMenu(page, key) {
+  await waitForScene(page, 'Menu');
+  await page.evaluate(sceneKey => window.__psGame.scene.getScene('Menu').scene.start(sceneKey), key);
+  await waitForScene(page, key);
+}
+
+// Střed tlačítka s daným nápisem v souřadnicích obrazovky (pro ťuknutí).
+const findButtonOnScreen = (page, sceneKey, label) => page.evaluate(({ key, text }) => {
+  const scene = window.__psGame.scene.getScene(key);
+  const button = scene.children.list.find(child => child.list && child.list.some(part => part.text === text));
+  const canvas = window.__psGame.canvas.getBoundingClientRect();
+  return {
+    x: canvas.left + button.x * canvas.width / scene.scale.width,
+    y: canvas.top + button.y * canvas.height / scene.scale.height,
+  };
+}, { key: sceneKey, text: label });
+
+// Hrdina s dvojitým proudem chcaní jednou vystřelí na nepřátele rozestavěné v řadě kolem něj
+// (dx = o kolik vpravo od hrdiny) a vrátí počet proudů. Každý proud nechá na zemi právě jednu kaluž.
+async function countBeamsOfDoubleShot(page, enemies) {
+  await startGame(page, DOUBLE_BEAM.attack);
+  await removeAllEnemies(page);
+  return page.evaluate(({ perk, placed }) => {
+    const game = window.__psGame.scene.getScene('Game');
+    const weapon = game.weapons[0];
+    weapon.applyPerk(perk);
+    placed.forEach(({ dx, strength }) => game.spawner.spawnEnemyAt(strength, game.player.x + dx, game.player.y));
+    const puddlesBefore = game.zones.length;
+    weapon.cooldownAcc = Infinity; // útok je nabitý, vystřelí hned
+    weapon.update(0);
+    return game.zones.length - puddlesBefore;
+  }, { perk: DOUBLE_BEAM.perk, placed: enemies });
+}
+
+// Hrdina hodí lahváč vodorovně; animace běží zpomaleně, takže na let připadne víc snímků
+// (jako na displeji s vyšší frekvencí).
+const throwBottleInSlowMotion = page => page.evaluate(({ distance, slowMotion }) => {
+  const game = window.__psGame.scene.getScene('Game');
+  game.tweens.timeScale = slowMotion;
+  game.weapons[0].throwBottle(game.player.x + distance, game.player.y);
+  window.testBottle = game.children.list.findLast(child => child.texture && child.texture.key === 'proj-lahvac');
+  window.testBottleStartX = window.testBottle.x;
+}, { distance: BOTTLE_THROW_PX, slowMotion: SLOW_MOTION });
+
+// Uletěný díl dráhy a natočení hozeného lahváče ve chvíli, kdy má za sebou aspoň daný díl letu.
+const readBottleAfter = async (page, flownPart) => (await page.waitForFunction(({ distance, part }) => {
+  const flown = (window.testBottle.x - window.testBottleStartX) / distance;
+  return flown >= part && { flown, rotation: window.testBottle.rotation };
+}, { distance: BOTTLE_THROW_PX, part: flownPart })).jsonValue();
+
+// Úhel převedený do rozsahu −π až π (natočení se počítá v kruhu).
+const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+// Počet varovných výsečí švihu, které právě svítí u zkušebního bosse (window.testBoss).
+const countSwingWarningsAtBoss = page => page.evaluate(() => {
+  const { x, y } = window.testBoss;
+  return window.__psGame.scene.getScene('Game').children.list
+    .filter(child => child.type === 'Graphics' && child.x === x && child.y === y && child.alpha > 0).length;
+});
 
 // Čeká skutečný čas na podmínku v testu (ne ve stránce), nejdéle timeoutMs.
 async function waitUntil(isDone, timeoutMs, failure) {
@@ -488,12 +586,202 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     await waitForScene(page, 'HeroSelect');
   });
 
+  browserTest('varování před Churaqovým švihem vychází od bosse a svítí i uprostřed náběhu', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+    await page.evaluate(({ distance, damage }) => {
+      const game = window.__psGame.scene.getScene('Game');
+      window.testBoss = { active: true, x: game.player.x - distance, y: game.player.y, dmg: damage };
+      game.bossSwing(window.testBoss);
+    }, { distance: SWING_DISTANCE, damage: SWING_DAMAGE });
+
+    await page.waitForTimeout(SWING_WARNING_CHECK_MS);
+
+    assert.equal(await countSwingWarningsAtBoss(page), 1);
+  });
+
+  browserTest('varování před švihem zhasne, když boss během náběhu zmrzne', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+    await page.evaluate(({ distance, damage }) => {
+      const game = window.__psGame.scene.getScene('Game');
+      window.testBoss = { active: true, x: game.player.x - distance, y: game.player.y, dmg: damage };
+      game.bossSwing(window.testBoss);
+      game.applyPowerup(PS.POWERUPS.find(powerup => powerup.effect.type === 'freeze'));
+    }, { distance: SWING_DISTANCE, damage: SWING_DAMAGE });
+
+    await waitTwoFrames(page);
+
+    assert.equal(await countSwingWarningsAtBoss(page), 0);
+  });
+
+  browserTest('nesmrtelného hrdinu hypnóza nezraní ani neomráčí', ON_PC, async page => {
+    await startGame(page);
+
+    const player = await page.evaluate(() => {
+      const game = window.__psGame.scene.getScene('Game');
+      game.applyPowerup(PS.POWERUPS.find(powerup => powerup.effect.type === 'immortal'));
+      const hpBefore = game.hp;
+      game.bossHypnosis({ dmg: 1 });
+      return { isStunned: game.gameTime < game.playerStunUntil, lostHp: hpBefore - game.hp };
+    });
+
+    assert.deepEqual(player, { isStunned: false, lostHp: 0 });
+  });
+
+  browserTest('vajgl vystřelený po dýmu vypadá i zasahuje jako vajgl, ne jako obláček', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+
+    const shot = await page.evaluate(() => {
+      const game = window.__psGame.scene.getScene('Game');
+      const activeProjectiles = () => game.projectiles.getChildren().filter(projectile => projectile.active);
+      const fire = texture => game.fireProjectile({ texture, dir: 0, speed: 0, life: 1, dmg: 1, pierce: 0 });
+      fire('smoke');
+      game.recycle(activeProjectiles()[0]); // obláček dohořel; další střela si vezme jeho místo v zásobě
+      fire('proj-vajgl');
+      const [butt] = activeProjectiles();
+      const frame = game.textures.getFrame('proj-vajgl');
+      return {
+        texture: butt.texture.key,
+        body: { width: butt.body.width, height: butt.body.height },
+        expectedBody: { width: frame.width, height: frame.height },
+      };
+    });
+
+    assert.equal(shot.texture, 'proj-vajgl');
+    assert.deepEqual(shot.body, shot.expectedBody);
+  });
+
+  browserTest('druhý proud chcaní nevystřelí na nepřítele, na kterého nedosáhne', ON_PC, async page => {
+    const beams = await countBeamsOfDoubleShot(page, [
+      { dx: BEAM_TARGET.nearPx, strength: LEVEL_2_STRENGTH },
+      { dx: -BEAM_TARGET.outOfReachPx, strength: LEVEL_2_STRENGTH },
+    ]);
+
+    assert.equal(beams, 1);
+  });
+
+  browserTest('druhý proud chcaní si najde dalšího nepřítele na dosah, i když první proud dva nejbližší zabije', ON_PC, async page => {
+    const beams = await countBeamsOfDoubleShot(page, [
+      // dva slabí v řadě za sebou: první proud je jednou ranou probodne oba
+      { dx: BEAM_TARGET.nearPx, strength: LEVEL_1_STRENGTH },
+      { dx: BEAM_TARGET.behindNearPx, strength: LEVEL_1_STRENGTH },
+      { dx: -BEAM_TARGET.otherSidePx, strength: LEVEL_2_STRENGTH },
+    ]);
+
+    assert.equal(beams, 2);
+  });
+
+  browserTest('lahváč se mezi čtvrtinou a polovinou letu otočí o čtvrt otáčky, i když na let připadne víc snímků', ON_PC, async page => {
+    await startGame(page, BOTTLE_ATTACK);
+    await removeAllEnemies(page);
+    await throwBottleInSlowMotion(page);
+
+    const atQuarter = await readBottleAfter(page, 0.25);
+    const atHalf = await readBottleAfter(page, 0.5);
+
+    const flownBetween = atHalf.flown - atQuarter.flown;
+    const rotationError = wrapAngle(atHalf.rotation - atQuarter.rotation - flownBetween * 2 * Math.PI);
+    assert.ok(Math.abs(rotationError) < ROTATION_TOLERANCE,
+      `za ${flownBetween.toFixed(2)} letu se lahváč otočil o ${rotationError.toFixed(2)} rad jinak, než měl`);
+  });
+
+  browserTest('šipka k Rundě se na mobilu ukáže, i když je Runda jen kousek za okrajem obrazu', ON_MOBILE, async page => {
+    await startGame(page);
+
+    const isArrowShown = await page.evaluate(offScreen => {
+      const game = window.__psGame.scene.getScene('Game');
+      const hud = window.__psGame.scene.getScene('HUD');
+      const camera = game.cameras.main;
+      const shownHalfWidth = hud.safe.width / 2 / camera.zoom; // kamera je na mobilu přiblížená
+      game.spawnRunda();
+      Object.assign(game.runda, { x: camera.midPoint.x + shownHalfWidth * offScreen, y: camera.midPoint.y });
+      hud.updateRundaArrow(game);
+      return hud.rundaArrow.visible;
+    }, RUNDA_JUST_OFF_SCREEN);
+
+    assert.equal(isArrowShown, true);
+  });
+
+  browserTest('šipka k Rundě se ukáže i pro Rundu v části obrazu oříznuté jen z jedné strany', ON_PC, async page => {
+    await startGame(page);
+
+    const isArrowShown = await page.evaluate(({ croppedLeft, rundaScreenX }) => {
+      const game = window.__psGame.scene.getScene('Game');
+      const hud = window.__psGame.scene.getScene('HUD');
+      const camera = game.cameras.main;
+      const { safe } = hud;
+      hud.safe = { ...safe, left: croppedLeft, centerX: (croppedLeft + safe.right) / 2, width: safe.right - croppedLeft };
+      game.spawnRunda();
+      Object.assign(game.runda, { x: camera.midPoint.x - hud.scale.width / 2 + rundaScreenX, y: camera.midPoint.y });
+      hud.updateRundaArrow(game);
+      return hud.rundaArrow.visible;
+    }, { croppedLeft: CROPPED_LEFT_PX, rundaScreenX: RUNDA_IN_CROPPED_PART_PX });
+
+    assert.equal(isArrowShown, true);
+  });
+
+  browserTest('tři písmena napsaná v jednom snímku se do jména zapíšou každé jednou', ON_PC, async page => {
+    await openSceneFromMenu(page, 'Name');
+
+    await pressKeysInOneFrame(page, [KEY.a, KEY.b, KEY.c]);
+
+    assert.equal(await page.evaluate(() => window.__psGame.scene.getScene('Name').name), 'abc');
+  });
+
+  browserTest('klávesa pauzy stisknutá v jednom snímku s dalšími dvěma hru pozastaví', ON_PC, async page => {
+    await startGame(page);
+    await waitForGameTimeAfter(page, 0);
+
+    await pressKeysInOneFrame(page, [KEY.pause, KEY.a, KEY.b]);
+
+    await assertGameTimeStopped(page);
+  });
+
+  browserTest('v nastavení otevřeném z pauzy klávesy pauzy a zvuku neovládají hru pod ním', ON_PC, async page => {
+    await startGame(page);
+    await waitForGameTimeAfter(page, 0);
+    await openSettingsFromPause(page);
+    const wasMuted = await page.evaluate(() => PS.Audio.muted);
+
+    await pressKey(page, PAUSE_KEY);
+    await pressKey(page, 'm');
+
+    await assertGameTimeStopped(page);
+    assert.equal(await page.evaluate(() => PS.Audio.muted), wasMuted);
+  });
+
+  browserTest('zámek na šířku se žádá až v zapnuté celé obrazovce', ON_MOBILE, async page => {
+    await openSceneFromMenu(page, 'Settings');
+    await page.evaluate(() => {
+      // Chrome na počítači zámek odmítá; náhrada jen zapíše, jestli už byla celá obrazovka zapnutá
+      window.lockRequests = [];
+      window.screen.orientation.lock = orientation => {
+        window.lockRequests.push({ orientation, isFullscreen: document.fullscreenElement !== null });
+        return Promise.resolve();
+      };
+    });
+    const button = await findButtonOnScreen(page, 'Settings', FULLSCREEN_BUTTON);
+
+    await page.touchscreen.tap(button.x, button.y);
+    await page.waitForFunction(() => document.fullscreenElement !== null && window.lockRequests.length > 0);
+
+    assert.deepEqual(await page.evaluate(() => window.lockRequests), [{ orientation: 'landscape', isFullscreen: true }]);
+  });
+
   browserTest('otočení mobilu na výšku hru pozastaví a ukáže výzvu', ON_MOBILE, async page => {
     await startGame(page);
     await waitForGameTimeAfter(page, 0);
-    const { width, height } = MOBILE_LANDSCAPE.viewport;
 
-    await page.setViewportSize({ width: height, height: width });
+    await page.setViewportSize({ width: MOBILE_SHORT_SIDE, height: MOBILE_LONG_SIDE });
+
+    await page.locator('#rotate').waitFor({ state: 'visible' });
+    await assertGameTimeStopped(page);
+  });
+
+  browserTest('hra spuštěná na mobilu na výšku rovnou ukáže výzvu k otočení a stojí', ON_MOBILE_PORTRAIT, async page => {
+    await startGame(page);
 
     await page.locator('#rotate').waitFor({ state: 'visible' });
     await assertGameTimeStopped(page);

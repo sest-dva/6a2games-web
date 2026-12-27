@@ -254,16 +254,18 @@ PS.applyScaleMode = function (scene, mode) {
   sm.refresh();
 };
 
-// Celá obrazovka + pokus o zámek orientace na šířku (mobil). Bezpečné na PC.
+// Zapne nebo vypne celou obrazovku. Bezpečné na PC.
 PS.goFullscreen = function (scene) {
   try {
-    if (scene.scale.isFullscreen) {
-      scene.scale.stopFullscreen();
-    } else {
-      scene.scale.startFullscreen();
-      if (screen.orientation && screen.orientation.lock) {
-        screen.orientation.lock('landscape').catch(() => {});
-      }
-    }
+    if (scene.scale.isFullscreen) scene.scale.stopFullscreen();
+    else scene.scale.startFullscreen();
   } catch (e) { /* nepodporováno */ }
+};
+
+// Pokus o zámek orientace na šířku (mobil). Prohlížeč ho povolí jen v zapnuté celé
+// obrazovce, proto ho main.js volá až po jejím zapnutí, ne už při žádosti o ni.
+PS.lockLandscape = function () {
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => { /* zařízení zámek neumí */ });
+  }
 };

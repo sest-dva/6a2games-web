@@ -94,15 +94,19 @@ PS.Weapon = class Weapon {
   tick_beam(dt) {
     if (!this.cooldownReady(dt)) return;
     const s = this.scene;
+    const firstTarget = s.nearestEnemy(PS.BALANCE.aimRange); // na něj zamíří první proud (aimDir)
 
     this.fireBeam(s.aimDir()); // střílí vždy — i naprázdno
-    if (this.perk('dvojity')) {
-      // druhý proud na druhého nejbližšího nepřítele
-      const range = PS.BALANCE.aimRange;
-      const first = s.nearestEnemy(range);
-      const second = first && s.nearestEnemyTo(s.player.x, s.player.y, range, new Set([first]));
-      if (second) this.fireBeam(Phaser.Math.Angle.Between(s.player.x, s.player.y, second.x, second.y));
-    }
+    if (this.perk('dvojity') && firstTarget) this.fireSecondBeam(firstTarget);
+  }
+  // Perk „dvojitý proud": druhý proud na nejbližšího dalšího nepřítele na dosah. Cíl se
+  // hledá až po prvním proudu, ať nemíří na někoho, koho první proud právě zabil; první
+  // cíl se vynechá, i když přežil.
+  fireSecondBeam(firstTarget) {
+    const s = this.scene;
+    const reach = this.area(this.def.range) + PS.BALANCE.enemyHitPad.reach;
+    const target = s.nearestEnemyTo(s.player.x, s.player.y, reach, new Set([firstTarget]));
+    if (target) this.fireBeam(Phaser.Math.Angle.Between(s.player.x, s.player.y, target.x, target.y));
   }
   fireBeam(dir) {
     const s = this.scene, def = this.def;
@@ -174,7 +178,7 @@ PS.Weapon = class Weapon {
       targets: img, x: tx, y: ty,
       duration: this.def.flightMs, ease: 'Linear',
       onUpdate: (tw) => {
-        img.rotation += 0.25;
+        img.rotation = tw.progress * Math.PI * 2; // jedna otáčka za let, ať má displej jakoukoli frekvenci
         img.setScale(1 + Math.sin(tw.progress * Math.PI) * 0.9); // oblouk
       },
       onComplete: () => { img.destroy(); this.lobImpact(tx, ty); },

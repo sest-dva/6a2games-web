@@ -87,8 +87,9 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
       if (rot) rot.style.display = 'none';
     });
 
-    // start hry na výšku → hned ukázat výzvu „otoč na šířku" (po inicializaci HUD)
-    this.time.delayedCall(50, () => { if (window.PS_updateRotate) window.PS_updateRotate(); });
+    // Start hry na výšku → hned ukázat výzvu „otoč na šířku". Výzva hru pozastaví přes
+    // HUD, proto až ve chvíli, kdy HUD běží (uvnitř create ještě ne).
+    this.events.once(Phaser.Scenes.Events.CREATE, () => { if (window.PS_updateRotate) window.PS_updateRotate(); });
   }
 
   // Pauza: položky POKRAČOVAT / NASTAVENÍ / VZDÁVÁM a místo nich potvrzení vzdání.
@@ -220,17 +221,24 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
   // NASTAVENÍ z pauzy — otevře SettingsScene jako překryv; po zavření zpět do pauzy.
   // Volby sdílí localStorage s NASTAVENÍ v hlavním menu → propisují se oběma směry.
   openSettings() {
-    this.input.enabled = false; // pauza pod překryvem nereaguje
+    this.setInputEnabled(false); // pauza pod překryvem nereaguje
     if (PS.isTouch) PS.applyScaleMode(this, Phaser.Scale.FIT); // menu = FIT (nic se neořízne)
     this.scene.launch('Settings', { fromPause: true });
     this.scene.bringToTop('Settings'); // Settings je registrovaný PŘED HUD → vytáhnout navrch
     const settings = this.scene.get('Settings');
     settings.events.once('shutdown', () => {
-      this.input.enabled = true;
+      this.setInputEnabled(true);
       if (PS.isTouch) PS.applyScaleMode(this, Phaser.Scale.ENVELOP); // zpět na herní výplň
       this.reloadKeys();
       this.layout();
     });
+  }
+
+  // Zapne nebo vypne ovládání HUD myší, dotykem i klávesami. Klávesy mají ve Phaseru
+  // vlastní vypínač — bez něj by klávesa pauzy rozběhla hru i pod otevřeným nastavením.
+  setInputEnabled(isEnabled) {
+    this.input.enabled = isEnabled;
+    this.input.keyboard.enabled = isEnabled;
   }
 
   // Přemapované klávesy platí hned po návratu z nastavení, ne až v dalším běhu.
@@ -353,23 +361,29 @@ window.HUDScene = class HUDScene extends Phaser.Scene {
     }
   }
 
-  // šipka k Rundě panclů — přilepená k okraji bezpečné oblasti, když je Runda mimo obrazovku
+  // Šipka k Rundě panclů: ukáže se, když Runda leží mimo bezpečnou oblast nebo těsně
+  // u jejího okraje, a drží se kousek od okraje ve směru k Rundě.
   updateRundaArrow(g) {
     if (!g.runda) { this.rundaArrow.setVisible(false); return; }
     const s = this.safe;
     const cam = g.cameras.main;
-    const dx = g.runda.x - (cam.scrollX + this.scale.width / 2);
-    const dy = g.runda.y - (cam.scrollY + this.scale.height / 2);
-    const halfW = s.width / 2 - 56, halfH = (s.bottom - s.top) / 2 - 56;
+    // Poloha Rundy na obrazovce vůči středu bezpečné oblasti: kamera hry bývá přiblížená
+    // (mobil) a obraz nemusí být oříznutý z obou stran stejně.
+    const centerY = (s.top + s.bottom) / 2;
+    const dx = (g.runda.x - cam.midPoint.x) * cam.zoom + this.scale.width / 2 - s.centerX;
+    const dy = (g.runda.y - cam.midPoint.y) * cam.zoom + this.scale.height / 2 - centerY;
+    const EDGE_GAP = 56; // jak daleko od okraje bezpečné oblasti šipka sedí
+    const halfW = s.width / 2 - EDGE_GAP, halfH = (s.bottom - s.top) / 2 - EDGE_GAP;
     if (Math.abs(dx) < halfW && Math.abs(dy) < halfH) {
       this.rundaArrow.setVisible(false);
       return;
     }
-    const t = Math.min(halfW / Math.abs(dx || 1e-6), halfH / Math.abs(dy || 1e-6));
+    // zkrátí směr k Rundě tak, aby končil na obdélníku, po kterém šipka jezdí
+    const toEdge = Math.min(halfW / Math.abs(dx || 1e-6), halfH / Math.abs(dy || 1e-6));
     const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 150);
     const BASE_SCALE = 2.8;
     this.rundaArrow.setVisible(true)
-      .setPosition(s.centerX + dx * t, (s.top + s.bottom) / 2 + dy * t)
+      .setPosition(s.centerX + dx * toEdge, centerY + dy * toEdge)
       .setRotation(Math.atan2(dy, dx))
       .setScale(BASE_SCALE + 0.5 * pulse)   // tep velikosti — táhne oko na okraj
       .setAlpha(0.85 + 0.15 * pulse);       // vysoká spodní hranice = pořád dobře vidět
