@@ -18,14 +18,19 @@
 
 **Rebalanc nezačínej bez zpětné vazby uživatele.** Platí pro větší zásah do balancu a hratelnosti:
 
-1. Zeptej se na jeho poznatky k hratelnosti (má je připravené) a zapiš je do `postup.md`.
+1. Zeptej se na jeho poznatky k hratelnosti a zapiš je mimo git (kam, říká `postup.md` v kořeni).
 2. Každý poznatek ověř testem, než podle něj něco změníš. Hlavní test je **automatický hráč ve
-   skutečné hře v Chromu**: uhýbá, sbírá a vybírá vylepšení s lidsky pomalými reakcemi, odehraje
-   víc her a změří délku runu, příčiny smrti a sílu útoků. `balance-sim.js` hru nespouští, je to
-   jen doplněk pro sílu útoků.
+   skutečné hře v Chromu**: uhýbá, sbírá a vybírá vylepšení s lidsky pomalými reakcemi a v několika
+   úrovních šikovnosti, odehraje víc her a změří délku runu, příčiny smrti a sílu útoků. Nesmí
+   zapisovat do ostrého žebříčku. `balance-sim.js` hru nespouští, je to jen doplněk pro sílu útoků.
 3. Řekni, co test potvrdil a co ne. Když výsledek nesedí se zkušeností uživatele, neber to jako
    jeho omyl — nabídni, ať zahraje sám, a automatického hráče podle toho oprav.
-4. Teprve pak navrhni změny; po nich stejný test zopakuj a porovnej.
+4. Teprve pak navrhni změny a nech si je schválit; po každé skupině změn stejný test zopakuj
+   a porovnej s měřením před ní. Zábavnost test nezměří, tu posoudí uživatel hraním.
+
+**Hra má být bez pastí:** žádné vylepšení, útok ani hrdina, který vypadá dobře, ale nepomůže nebo
+hru pokazí; žádné neférové smrti (obklíčení bez úniku, boss bez varování, náhlý skok obtížnosti);
+žádné skryté technické chyby, které se projeví až v delší hře.
 
 Uživatel ladí podle **pocitu ze hry**; cíl je **užší rozptyl** mezi útoky, ne plochý. Drž se:
 

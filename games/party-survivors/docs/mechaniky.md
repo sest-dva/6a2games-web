@@ -76,7 +76,7 @@ bosse, krit, XP gain, heal za kill. Základní slabou regeneraci mají všichni 
   neovlivní). Mix sil nových nepřátel: `trickleMix`, u hordy `horde.mix`.
 - Proud je **nerovnoměrný**: stálý proud `spawnRate` (roste s časem) + krátké vlnky (`surge`)
   + občas velká telegrafovaná **horda** (`horde`, `spawnHorde` — soustředěný nápor z jednoho
-  směru s hláškou „VALÍ SE DAV!", otřesem a zvukem).
+  směru s hláškou „PŘICHÁZÍ NÁVAL!", otřesem a zvukem).
 - Křivku tlaku v čase ukáže `node tools/spawn-curve.js`.
 
 ## Bossové a aréna („ring")
