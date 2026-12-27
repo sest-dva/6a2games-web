@@ -2,8 +2,11 @@
 // Zbraně — 9 archetypů útoků, každý s jiným profilem (VS styl)
 //   míření: facingDir (kam je hrdina otočený) / aimDir (nejbližší) / pevný vzor
 //   profily: nuke × rychlopalba, pierce × odrazy × AoE, knockback/stun/slow
-// Každá zbraň: level (strop weaponMaxLevel, +DMG za level), cooldown akumulátor
-// Globální multiplikátory (dmgMult, krit…) aplikuje GameScene.dealDamage
+// Každá zbraň: level (strop weaponMaxLevel, +DMG za level), perky, cooldown.
+// Zbraň rozhoduje JEN kdy a kam útok míří a co zasáhne. Geometrii zásahů
+// (enemiesIn*), zóny, let projektilů, poškození s globálními násobiči
+// (dmgMult, krit…) a efekty na nepřátelích řeší GameScene.
+// Čísla útoků a perků jsou v PS.ATTACKS a PS.WEAPON_PERKS (data.js).
 // ============================================================
 window.PS = window.PS || {};
 
@@ -13,23 +16,33 @@ PS.Weapon = class Weapon {
     this.id = id;
     this.def = PS.ATTACKS[id];
     this.level = 1;
-    this.perkLevels = {}; // perky útoku (PS.WEAPON_PERKS) — druhá osa vylepšení
-    this.acc = 0;        // akumulátor cooldownu
-    this.tickAcc = 0;    // akumulátor tiků (aura, proud)
-    this.streamUntil = 0;
-    this.streamDir = 0;
+    this.perkLevels = {};  // perky útoku (PS.WEAPON_PERKS) — druhá osa vylepšení
+    this.cooldownAcc = 0;  // čas od posledního útoku (útoky s cooldownem)
+    this.tickAcc = 0;      // čas od posledního tiku proudu (blití)
     const init = this['init_' + this.def.archetype];
     if (init) init.call(this);
   }
 
+  // ---------- perky ----------
   // úroveň perku (0 = nevlastněn)
   perk(pid) { return this.perkLevels[pid] || 0; }
 
+  // účinek jedné úrovně perku (`value` v PS.WEAPON_PERKS)
+  perkValue(pid) { return PS.WEAPON_PERKS[this.id].find(p => p.id === pid).value; }
+
+  // celkový přídavek perku = úroveň × účinek jedné úrovně (0, když perk chybí)
+  perkBonus(pid) { return this.perk(pid) ? this.perk(pid) * this.perkValue(pid) : 0; }
+
+  // Ostatní perky se projeví až při dalším útoku; panáky jsou trvalé sprity,
+  // proto se nový přidá hned při získání perku.
   applyPerk(pid) {
-    this.perkLevels[pid] = (this.perkLevels[pid] || 0) + 1;
-    if (this.id === 'panaky' && pid === 'panak') this.addOrbiter();
+    this.perkLevels[pid] = this.perk(pid) + 1;
+    if (this.id === 'panaky' && pid === 'panak') {
+      for (let i = 0; i < this.perkValue(pid); i++) this.addOrbiter();
+    }
   }
 
+  // ---------- poškození a cooldown ----------
   // o kolik základního DMG útok zesílí s každým levelem (útok smí mít vlastní
   // strmější růst přes def.dmgPerLevel)
   dmgPerLevel() {
@@ -49,47 +62,52 @@ PS.Weapon = class Weapon {
 
   cd() { return this.def.cd * this.scene.stats.cdMult; }
   area(v) { return v * this.scene.stats.areaMult; }
-  player() { return this.scene.player; }
+
+  // Připočte čas a řekne, jestli útok právě může vystřelit (pak počítá cooldown znovu).
+  cooldownReady(dt) {
+    this.cooldownAcc += dt;
+    if (this.cooldownAcc < this.cd()) return false;
+    this.cooldownAcc = 0;
+    return true;
+  }
 
   update(dt) { this['tick_' + this.def.archetype](dt); }
 
-  // ============ blití — TRVALÁ rychlopalba ve směru chůze s DoT (Rashid) ============
-  // Plynulý proud BEZ mezer (žádný cooldown/duration jako dřív): každý `tick`
-  // chrlí kužel tam, kam hrdina jde. Tím je konkurenceschopný vůči ostatním.
-  // Interval zrychluje perk 'davka' (hustší proud) i zkrácení cooldownů (cdMult).
+  // ============ blití — trvalá rychlopalba ve směru chůze s DoT (Rashid) ============
+  // Plynulý proud bez cooldownu: každý `tick` chrlí kužel tam, kam hrdina jde.
+  // Interval zkracuje perk 'davka' (hustší proud) i zkrácení cooldownů (cdMult).
   tick_cone(dt) {
     const s = this.scene, def = this.def;
     this.tickAcc += dt;
-    const interval = def.tick * s.stats.cdMult * Math.pow(0.82, this.perk('davka'));
+    const interval = def.tick * s.stats.cdMult * Math.pow(this.perkValue('davka'), this.perk('davka'));
     if (this.tickAcc < interval) return;
     this.tickAcc = 0;
-    this.streamDir = s.facingDir(); // proud míří, kam je hrdina otočený
+    const dir = s.facingDir(); // proud míří, kam je hrdina otočený
     const range = this.area(def.range);
-    const half = Phaser.Math.DegToRad((def.angle + 15 * this.perk('kuzel')) / 2);
-    s.enemiesInCone(this.streamDir, half, range).forEach(e =>
+    const half = Phaser.Math.DegToRad((def.angle + this.perkBonus('kuzel')) / 2);
+    s.enemiesInCone(dir, half, range).forEach(e =>
       s.dealDamage(e, this.dmg(), { dot: { dps: def.dot.dps, dur: def.dot.dur }, source: this.id }));
-    s.fxVomit(this.streamDir, half, range);
+    s.fxVomit(dir, half, range);
   }
 
   // ============ chcaní — paprsek + kaluž (Poskok) ============
   tick_beam(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
+    if (!this.cooldownReady(dt)) return;
     const s = this.scene;
 
     this.fireBeam(s.aimDir()); // střílí vždy — i naprázdno
     if (this.perk('dvojity')) {
       // druhý proud na druhého nejbližšího nepřítele
-      const t1 = s.nearestEnemy(560);
-      const t2 = t1 && s.nearestEnemyTo(s.player.x, s.player.y, 560, new Set([t1]));
-      if (t2) this.fireBeam(Phaser.Math.Angle.Between(s.player.x, s.player.y, t2.x, t2.y));
+      const range = PS.BALANCE.aimRange;
+      const first = s.nearestEnemy(range);
+      const second = first && s.nearestEnemyTo(s.player.x, s.player.y, range, new Set([first]));
+      if (second) this.fireBeam(Phaser.Math.Angle.Between(s.player.x, s.player.y, second.x, second.y));
     }
   }
   fireBeam(dir) {
     const s = this.scene, def = this.def;
     const range = this.area(def.range);
-    const pierce = def.pierce + 2 * this.perk('pierce');
+    const pierce = def.pierce + this.perkBonus('pierce');
     const targets = s.enemiesInBeam(dir, range, def.width).slice(0, pierce);
     targets.forEach(e => s.dealDamage(e, this.dmg(), { source: this.id }));
 
@@ -108,16 +126,14 @@ PS.Weapon = class Weapon {
   // ============ tagování — stacionární zóny (Don G) ============
   init_zone() { this.tags = []; }
   tick_zone(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
+    if (!this.cooldownReady(dt)) return;
     const s = this.scene, def = this.def, now = s.gameTime; // zóny žijí v herních hodinách
 
     this.tags = this.tags.filter(z => z.until > now);
-    const maxZones = def.maxZones + this.perk('tag');
+    const maxZones = def.maxZones + this.perkBonus('tag');
     if (this.tags.length >= maxZones) s.removeZone(this.tags.shift());
 
-    const tints = [0xff2bd6, 0x00ffff, 0xb44cff];
+    const tints = [PS.COLORS.pink, PS.COLORS.cyan, PS.COLORS.purple];
     this.tags.push(s.addZone({
       x: s.player.x, y: s.player.y, r: this.area(def.r),
       dur: def.dur, tickDmg: this.dmg(), tick: def.tick, source: this.id,
@@ -127,36 +143,36 @@ PS.Weapon = class Weapon {
   }
 
   // ============ házení lahváčem — auto-cílený nuke (Kaar) ============
-  // Místo pevného doletu sám zamíří na NÁHODNÉHO z několika nejbližších nepřátel
-  // (opilecký hod lahvákem do davu). Perk „hod navíc" cílí každý další lahvák
-  // na jiného nepřítele. Bez nepřátel se hodí naprázdno do směru pohledu (VS styl).
+  // Sám zamíří na NÁHODNÉHO z několika nejbližších nepřátel (opilecký hod
+  // lahváčem do davu). Perk „hod navíc" cílí každý další lahváč na jiného
+  // nepřítele. Bez nepřátel se hodí naprázdno do směru pohledu (VS styl).
   tick_lob(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
+    if (!this.cooldownReady(dt)) return;
     const s = this.scene, def = this.def;
     const range = this.area(def.targetRange);
-    const count = 1 + this.perk('runda');
+    const count = 1 + this.perkBonus('runda');
     const chosen = new Set();
     for (let i = 0; i < count; i++) {
       const pool = s.nearestEnemies(range, def.targetPool, chosen);
       if (pool.length) {
-        const t = pool[Math.floor(Math.random() * pool.length)];
-        chosen.add(t);
-        this.throwLahvac(t.x, t.y);
+        const target = pool[Math.floor(Math.random() * pool.length)];
+        chosen.add(target);
+        this.throwBottle(target.x, target.y);
       } else {
-        // nikde nikdo → hod naprázdno (perk hází do vějíře, ať to není na jedno místo)
-        const dir = s.facingDir() + (i ? 0.42 * (i % 2 ? 1 : -1) : 0);
-        this.throwLahvac(s.player.x + Math.cos(dir) * range, s.player.y + Math.sin(dir) * range);
+        // nikde nikdo → hod naprázdno; další hody střídavě vlevo a vpravo od
+        // směru pohledu, ať nedopadnou na jedno místo (vzorec stačí pro strop perku 2)
+        const dir = s.facingDir() + (i ? def.missFan * (i % 2 ? 1 : -1) : 0);
+        this.throwBottle(s.player.x + Math.cos(dir) * range, s.player.y + Math.sin(dir) * range);
       }
     }
   }
-  throwLahvac(tx, ty) {
+  // lahváč letí obloukem na místo dopadu, tam se roztříští
+  throwBottle(tx, ty) {
     const s = this.scene;
     const img = s.add.image(s.player.x, s.player.y, 'proj-lahvac').setDepth(9);
     s.tweens.add({
       targets: img, x: tx, y: ty,
-      duration: 430, ease: 'Linear',
+      duration: this.def.flightMs, ease: 'Linear',
       onUpdate: (tw) => {
         img.rotation += 0.25;
         img.setScale(1 + Math.sin(tw.progress * Math.PI) * 0.9); // oblouk
@@ -183,52 +199,48 @@ PS.Weapon = class Weapon {
 
   // ============ plivání vajglů — odrážející se rychlopalba (Fjodor Ket) ============
   tick_bounce(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
+    if (!this.cooldownReady(dt)) return;
     const s = this.scene, def = this.def;
     // letí na nejbližšího (bez cíle rovně do směru pohledu)
     // a po zásahu se odráží na další nepřátele (viz GameScene.projectileHit)
-    const t = s.nearestEnemy(this.area(def.range));
-    this.spitVajgl(t, s.facingDir());
+    const target = s.nearestEnemy(this.area(def.range));
+    this.spitButt(target, s.facingDir());
     if (this.perk('dvojite')) {
-      // druhý vajgl na jiný cíl (bez cíle s rozptylem do strany)
-      const t2 = t && s.nearestEnemyTo(s.player.x, s.player.y, this.area(def.range), new Set([t]));
-      this.spitVajgl(t2, s.facingDir() + 0.45);
+      // druhý vajgl na jiný cíl (bez cíle s odchylkou do strany)
+      const second = target && s.nearestEnemyTo(s.player.x, s.player.y, this.area(def.range), new Set([target]));
+      this.spitButt(second, s.facingDir() + def.secondSpread);
     }
   }
-  spitVajgl(target, fallbackDir) {
+  // jeden vajgl — samonaváděný na cíl, nebo bez cíle rovně směrem fallbackDir
+  spitButt(target, fallbackDir) {
     const s = this.scene, def = this.def;
     s.fireProjectile({
-      texture: 'proj-vajgl', target, dir: fallbackDir, speed: 300, life: 1.2,
-      dmg: this.dmg(), pierce: 0, homing: !!target, source: this.id,
-      bounces: def.bounces + this.perk('odraz'), bounceRange: this.area(def.bounceRange),
+      texture: 'proj-vajgl', target, dir: fallbackDir, speed: def.speed, life: def.life,
+      dmg: this.dmg(), pierce: 0, homing: !!target, homingTurn: def.homingTurn, source: this.id,
+      bounces: def.bounces + this.perkBonus('odraz'), bounceRange: this.area(def.bounceRange),
+      bounceMinLife: def.bounceMinLife,
       effects: { slow: { pct: def.slow.pct, dur: def.slow.dur } },
     });
   }
 
   // ============ rozlejvání piva — těžký sweep ve směru pohledu (eXtreme) ============
   tick_sweep(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
-    const s = this.scene;
-
-    const dir = s.facingDir(); // máchne kam je hrdina otočený — i naprázdno
-    this.doSweep(dir);
-    if (this.perk('dozadu')) this.doSweep(dir + Math.PI); // kryje i záda
+    if (!this.cooldownReady(dt)) return;
+    const dir = this.scene.facingDir(); // máchne kam je hrdina otočený — i naprázdno
+    this.swingPint(dir);
+    if (this.perk('dozadu')) this.swingPint(dir + Math.PI); // kryje i záda
   }
-  doSweep(dir) {
+  // jedno máchnutí půllitrem: zásah do oblouku + kaluž ve směru máchnutí
+  swingPint(dir) {
     const s = this.scene, def = this.def;
     const range = this.area(def.range);
-    const half = Phaser.Math.DegToRad((def.angle + 15 * this.perk('sirka')) / 2);
+    const half = Phaser.Math.DegToRad((def.angle + this.perkBonus('sirka')) / 2);
     s.enemiesInCone(dir, half, range).forEach(e =>
       s.dealDamage(e, this.dmg(), { knockback: def.knockback, source: this.id }));
 
-    // kaluž piva ve směru máchnutí
     s.addZone({
-      x: s.player.x + Math.cos(dir) * range * 0.6,
-      y: s.player.y + Math.sin(dir) * range * 0.6,
+      x: s.player.x + Math.cos(dir) * range * def.puddle.offset,
+      y: s.player.y + Math.sin(dir) * range * def.puddle.offset,
       r: this.area(def.puddle.r), dur: def.puddle.dur, slowPct: def.puddle.slow,
       tint: 0xffb400, alpha: 0.35,
     });
@@ -241,19 +253,17 @@ PS.Weapon = class Weapon {
   // každého, kým prostoupí (re-hit po `rehit` s). Za sebou nechává zpomalující
   // clonu. Bounce + re-hit + stopu řeší GameScene.updateProjectiles.
   tick_ricochet(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
+    if (!this.cooldownReady(dt)) return;
     const s = this.scene, def = this.def;
-    const count = 1 + this.perk('sipka');
-    const life = def.life + this.perk('odrazy');
+    const count = 1 + this.perkBonus('sipka');        // perk „další obláček"
+    const life = def.life + this.perkBonus('odrazy'); // perk „hustší dým" — obláček žije déle
     const base = s.aimDir(); // první obláček míří na nejbližšího (jinak směr pohledu)
     for (let i = 0; i < count; i++) {
       const dir = base + (count > 1 ? (Math.PI * 2 / count) * i : 0);
       s.fireProjectile({
         texture: 'smoke', dir, speed: def.speed, life,
         dmg: this.dmg(), pierce: Infinity, source: this.id,
-        effects: { slow: { pct: def.slow, dur: 0.5 }, noFlash: true },
+        effects: { slow: { pct: def.slow.pct, dur: def.slow.dur }, noFlash: true },
         boxBounce: { half: this.area(def.box), rehit: def.rehit },
         trail: def.trail, // zpomalující clona za obláčkem
       });
@@ -262,31 +272,30 @@ PS.Weapon = class Weapon {
 
   // ============ kopání panáků — orbitující projektily (Zložík) ============
   init_orbit() {
-    this.angle = 0;
+    this.orbitAngle = 0;
     this.orbiters = [];
     for (let i = 0; i < this.def.count; i++) this.addOrbiter();
   }
   addOrbiter() {
-    if (!this.orbiters) return; // perk aplikovaný před init (nemělo by nastat)
     this.orbiters.push(this.scene.add.image(0, 0, 'panak').setDepth(9));
   }
   tick_orbit(dt) {
     const s = this.scene, def = this.def, now = s.gameTime; // re-hit v herních hodinách
-    // rychlejší cooldowny = rychlejší oběh; perk „rychlejší oběh" −20 % periody
-    const period = def.period * (1 - 0.2 * this.perk('rotace'));
-    this.angle += dt * Math.PI * 2 / (period * s.stats.cdMult);
+    // rychlejší cooldowny = rychlejší oběh; perk „rychlejší oběh" zkracuje dobu oběhu
+    const period = def.period * (1 - this.perkBonus('rotace'));
+    this.orbitAngle += dt * Math.PI * 2 / (period * s.stats.cdMult);
     const r = this.area(def.r);
     const step = Math.PI * 2 / this.orbiters.length;
 
     this.orbiters.forEach((o, i) => {
-      const a = this.angle + i * step;
+      const a = this.orbitAngle + i * step;
       const ox = s.player.x + Math.cos(a) * r;
       const oy = s.player.y + Math.sin(a) * r;
       o.setPosition(ox, oy);
       o.rotation = a + Math.PI / 2;
 
-      s.enemiesInCircle(ox, oy, 22).forEach(e => {
-        if (now - (e.lastOrbHit || 0) < def.rehit * 1000) return;
+      s.enemiesInCircle(ox, oy, def.hitR).forEach(e => {
+        if (now - e.lastOrbHit < def.rehit * 1000) return;
         e.lastOrbHit = now;
         s.dealDamage(e, this.dmg(), { knockback: def.knockback, source: this.id });
       });
@@ -295,20 +304,24 @@ PS.Weapon = class Weapon {
 
   // ============ facka listem — control: obří knockback + stun (Sajmič Uraka) ============
   tick_slap(dt) {
-    this.acc += dt;
-    if (this.acc < this.cd()) return;
-    this.acc = 0;
+    if (!this.cooldownReady(dt)) return;
     const s = this.scene, def = this.def;
     const range = this.area(def.range);
 
     const dir = s.aimDir(); // švihne po nejbližším — i naprázdno
     const half = Phaser.Math.DegToRad(def.angle / 2);
-    const stun = { chance: def.stun.chance + 0.10 * this.perk('stun'), dur: def.stun.dur };
-    s.enemiesInCone(dir, half, range).slice(0, def.targets + this.perk('cile')).forEach(e =>
+    const stun = { chance: def.stun.chance + this.perkBonus('stun'), dur: def.stun.dur };
+    s.enemiesInCone(dir, half, range).slice(0, def.targets + this.perkBonus('cile')).forEach(e =>
       s.dealDamage(e, this.dmg(), { knockback: def.knockback, stun, source: this.id }));
 
-    // švih marihuanovým listem — velký a dobře viditelný (špička míří na cíl),
-    // delší máchnutí + krátký dosvit; list je nad hrdinou (depth 11)
+    this.swingLeaf(dir, range);
+    s.fxCone(dir, half, range, 0x2ecc40); // jemný náznak zásahové plochy
+  }
+
+  // Švih marihuanovým listem — velký a dobře viditelný (špička míří na cíl),
+  // delší máchnutí + krátký dosvit; list je nad hrdinou (depth 11).
+  swingLeaf(dir, range) {
+    const s = this.scene;
     const lx = s.player.x + Math.cos(dir) * range * 0.55;
     const ly = s.player.y + Math.sin(dir) * range * 0.55;
     const base = dir + Math.PI / 2; // textura listu míří špičkou nahoru
@@ -319,11 +332,5 @@ PS.Weapon = class Weapon {
         targets: leaf, alpha: 0, scale: 1.9, duration: 130, onComplete: () => leaf.destroy(),
       }),
     });
-    s.fxCone(dir, half, range, 0x2ecc40); // jemný náznak zásahové plochy
-  }
-
-  destroy() {
-    if (this.puffs) this.puffs.forEach(p => p.img.destroy());
-    if (this.orbiters) this.orbiters.forEach(o => o.destroy());
   }
 };

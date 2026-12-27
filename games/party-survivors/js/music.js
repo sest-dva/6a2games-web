@@ -1,40 +1,40 @@
 // ============================================================
 // Hudba na pozadí — JEN ve hře (GameScene), SEKVENČNÍ pořadí (abecedně, smyčka),
 // CROSSFADE vždy až na konci tracku (ne v půlce). Streamuje přes 2 HTML5 Audio
-// elementy (nestáhne se vše naráz — track se načítá, až když má hrát).
+// přehrávače (nestáhne se vše naráz — track se načítá, až když má hrát).
 //
 // - běží i přes pauzu / level-up (to jen `scene.pause('Game')`) → žádné
 //   trhání při častých level-upech; zastaví se až při ukončení hry
 //   (GameScene 'shutdown' = smrt / odchod do menu).
 // - respektuje mute (klávesa M → PS.Audio.muted): ztlumení přehrávač opravdu pozastaví,
 //   protože iOS hlasitost ignoruje (applyMute).
-// - sekvenčně: tracky se hrají v pořadí dle abecedy (PS.MUSIC, viz js/playlist.js,
-//   generuje tools/build-music.js); po posledním se vrací na první.
+// - seznam tracků je PS.MUSIC (js/playlist.js, generuje tools/build-music.js).
 // ============================================================
 window.PS = window.PS || {};
 
 PS.Music = {
-  vol: 0.225,       // cílová hlasitost (sedí pod SFX)
-  crossfade: 4.5,   // s — překryv (crossfade) na konci tracku
-  fadeIn: 2.0,      // s — náběh úplně prvního tracku
-  preloadLead: 7,   // s před koncem začni přednačítat další track
+  volume: 0.225,      // cílová hlasitost (sedí pod SFX)
+  crossfadeSec: 4.5,  // překryv (crossfade) na konci tracku
+  fadeInSec: 2.0,     // náběh úplně prvního tracku
+  preloadLeadSec: 7,  // tolik s před začátkem crossfadu se začne přednačítat další track
 
-  els: null,
+  players: null,      // dva Audio přehrávače, střídají se po každém přechodu
   active: false,
-  cur: 0,           // index aktivního Audio elementu (0/1)
-  curTrack: -1,     // index právě hraného tracku v PS.MUSIC
-  nextTrack: -1,    // přednačtený další (−1 = zatím nevybrán)
-  state: 'idle',    // idle | fadein | playing | crossfade
-  t0: 0,            // začátek aktuální fáze (performance.now)
-  raf: null,
+  activePlayerIndex: 0,    // index přehrávače, který právě hraje (0/1)
+  currentTrack: -1,   // index právě hraného tracku v PS.MUSIC
+  nextTrack: -1,      // přednačtený další (−1 = zatím nevybrán)
+  state: 'idle',      // idle | fadein | playing | crossfade
+  phaseStart: 0,      // začátek aktuální fáze (performance.now)
+  frameRequest: null, // běžící requestAnimationFrame smyčky _tick
 
   _init() {
-    if (this.els) return;
-    this.els = [new Audio(), new Audio()];
-    this.els.forEach((a) => { a.preload = 'auto'; a.loop = false; a.volume = 0; });
+    if (this.players) return;
+    this.players = [new Audio(), new Audio()];
+    this.players.forEach((player) => { player.preload = 'auto'; player.loop = false; player.volume = 0; });
   },
   _muted() { return !!(window.PS.Audio && PS.Audio.muted); },
-  _target() { return this._muted() ? 0 : this.vol; },
+  _targetVolume() { return this._muted() ? 0 : this.volume; },
+  _otherPlayer() { return this.players[1 - this.activePlayerIndex]; },
 
   // další track v pořadí (po posledním zpět na první)
   _next(i) {
@@ -43,30 +43,30 @@ PS.Music = {
   },
 
   // nastav zdroj jen když už není nahraný (ať se zbytečně nestahuje znovu) + přehraj
-  _cue(el, idx) {
+  _cue(player, idx) {
     const url = PS.MUSIC[idx];
-    if (!el.src || el.src.indexOf(url) === -1) el.src = url;
-    try { el.currentTime = 0; } catch (e) { /* ještě bez metadat */ }
-    this._play(el);
+    if (!player.src || player.src.indexOf(url) === -1) player.src = url;
+    try { player.currentTime = 0; } catch (e) { /* ještě bez metadat */ }
+    this._play(player);
   },
 
   // Přehraj — za ztlumení si jen poznač, že má hrát po odtlumení (iOS ignoruje volume,
   // spuštěný přehrávač by byl slyšet).
-  _play(el) {
-    if (this._muted()) { el._resumeOnUnmute = true; return; }
-    this._startPlayback(el);
+  _play(player) {
+    if (this._muted()) { player._resumeOnUnmute = true; return; }
+    this._startPlayback(player);
   },
 
-  _startPlayback(el) {
-    const p = el.play();
+  _startPlayback(player) {
+    const p = player.play();
     if (p && p.catch) p.catch(() => { /* autoplay blok — start je ale po kliknutí */ });
   },
 
   // Zastav nadobro: zapomenout i to, že má hrát po odtlumení — jinak by ho odtlumení pustilo
   // znovu a na iOS by hrály dvě skladby.
-  _halt(el) {
-    el._resumeOnUnmute = false;
-    try { el.pause(); el.currentTime = 0; } catch (e) { /* noop */ }
+  _halt(player) {
+    player._resumeOnUnmute = false;
+    try { player.pause(); player.currentTime = 0; } catch (e) { /* noop */ }
   },
 
   // ---------- veřejné API (volá GameScene) ----------
@@ -75,43 +75,43 @@ PS.Music = {
     this._init();
     if (this.active) return;
     this.active = true;
-    this.cur = 0;
-    this.curTrack = 0; // začínáme prvním trackem (abecedně)
+    this.activePlayerIndex = 0;
+    this.currentTrack = 0; // začínáme prvním trackem (abecedně)
     this.nextTrack = -1;
-    this._halt(this.els[1]);
-    const a = this.els[this.cur];
-    a.volume = 0;
-    this._cue(a, this.curTrack); // start ztlumený = nespustit (jinak by iOS hrál dál)
-    a.onended = () => this._forceNext();
+    this._halt(this.players[1]);
+    const player = this.players[this.activePlayerIndex];
+    player.volume = 0;
+    this._cue(player, this.currentTrack); // za ztlumení se nespustí, jen si poznačí obnovení (_play)
+    player.onended = () => this._forceNext();
     this.state = 'fadein';
-    this.t0 = performance.now();
-    if (!this.raf) this.raf = requestAnimationFrame(() => this._tick());
+    this.phaseStart = performance.now();
+    if (!this.frameRequest) this.frameRequest = requestAnimationFrame(() => this._tick());
   },
 
   stop() {
     this.active = false;
     this.state = 'idle';
-    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = null; }
-    if (this.els) this.els.forEach((a) => {
-      a.onended = null;
-      this._halt(a);
+    if (this.frameRequest) { cancelAnimationFrame(this.frameRequest); this.frameRequest = null; }
+    if (this.players) this.players.forEach((player) => {
+      player.onended = null;
+      this._halt(player);
     });
-    this.curTrack = this.nextTrack = -1;
+    this.currentTrack = this.nextTrack = -1;
   },
 
   // Ztlumení: hudbu REÁLNĚ pozastavit (iOS ignoruje volume), odtlumení = obnovit.
   // Volá se z PS.Audio.setMuted (tj. ze všech tlačítek/kláves pro zvuk).
   applyMute() {
-    if (!this.els) return;
+    if (!this.players) return;
     if (this._muted()) {
-      this.els.forEach((el) => {
-        if (!el.paused) { el._resumeOnUnmute = true; try { el.pause(); } catch (e) { /* noop */ } }
+      this.players.forEach((player) => {
+        if (!player.paused) { player._resumeOnUnmute = true; try { player.pause(); } catch (e) { /* noop */ } }
       });
     } else {
-      this.els.forEach((el) => {
-        if (el._resumeOnUnmute) {
-          el._resumeOnUnmute = false;
-          this._startPlayback(el);
+      this.players.forEach((player) => {
+        if (player._resumeOnUnmute) {
+          player._resumeOnUnmute = false;
+          this._startPlayback(player);
         }
       });
     }
@@ -122,67 +122,76 @@ PS.Music = {
   // neznámá délka). Normálně se nepoužije, crossfade naběhne před koncem.
   _forceNext() {
     if (!this.active) return;
-    const idx = this._next(this.curTrack);
-    this.els[this.cur].onended = null;
-    this._halt(this.els[this.cur]);
-    this.cur = 1 - this.cur;
-    this.curTrack = idx;
+    const idx = this._next(this.currentTrack);
+    this.players[this.activePlayerIndex].onended = null;
+    this._halt(this.players[this.activePlayerIndex]);
+    this.activePlayerIndex = 1 - this.activePlayerIndex;
+    this.currentTrack = idx;
     this.nextTrack = -1;
-    const a = this.els[this.cur];
-    a.volume = this._target();
-    this._cue(a, idx);
-    a.onended = () => this._forceNext();
+    const player = this.players[this.activePlayerIndex];
+    player.volume = this._targetVolume();
+    this._cue(player, idx);
+    player.onended = () => this._forceNext();
     this.state = 'playing';
-    this.t0 = performance.now();
+    this.phaseStart = performance.now();
   },
 
+  // jeden snímek smyčky: hlasitosti a přechody podle fáze
   _tick() {
-    if (!this.active) { this.raf = null; return; }
+    if (!this.active) { this.frameRequest = null; return; }
     const now = performance.now();
-    const a = this.els[this.cur];      // aktivní (při crossfade odcházející) track
-    const tgt = this._target();
+    const current = this.players[this.activePlayerIndex]; // hrající (při crossfade odcházející) track
+    const target = this._targetVolume();
 
-    if (this.state === 'fadein') {
-      a.volume = tgt * Math.min(1, (now - this.t0) / (this.fadeIn * 1000));
-      if (now - this.t0 >= this.fadeIn * 1000) this.state = 'playing';
+    if (this.state === 'fadein') this._tickFadeIn(current, target, now);
+    else if (this.state === 'playing') this._tickPlaying(current, target, now);
+    else if (this.state === 'crossfade') this._tickCrossfade(current, target, now);
+    this.frameRequest = requestAnimationFrame(() => this._tick());
+  },
 
-    } else if (this.state === 'playing') {
-      a.volume = tgt; // po náběhu plná hlasitost (ztlumení řeší applyMute pozastavením)
-      const dur = a.duration;
-      if (dur && isFinite(dur)) {
-        // přednačti další track s rezervou (ať crossfade nemá díru)
-        if (this.nextTrack < 0 && a.currentTime >= dur - this.crossfade - this.preloadLead) {
-          this.nextTrack = this._next(this.curTrack);
-          const b = this.els[1 - this.cur];
-          b.src = PS.MUSIC[this.nextTrack];
-          try { b.load(); } catch (e) { /* noop */ }
-        }
-        // crossfade VŽDY až na konci tracku
-        if (a.currentTime >= dur - this.crossfade) {
-          if (this.nextTrack < 0) this.nextTrack = this._next(this.curTrack);
-          const b = this.els[1 - this.cur];
-          b.volume = 0;
-          this._cue(b, this.nextTrack);
-          a.onended = null;               // odcházející: jeho konec už přechod neřeší
-          b.onended = () => this._forceNext();
-          this.state = 'crossfade';
-          this.t0 = now;
-        }
-      }
+  // náběh úplně prvního tracku
+  _tickFadeIn(current, target, now) {
+    current.volume = target * Math.min(1, (now - this.phaseStart) / (this.fadeInSec * 1000));
+    if (now - this.phaseStart >= this.fadeInSec * 1000) this.state = 'playing';
+  },
 
-    } else if (this.state === 'crossfade') {
-      const b = this.els[1 - this.cur];
-      const p = Math.min(1, (now - this.t0) / (this.crossfade * 1000));
-      a.volume = tgt * (1 - p);
-      b.volume = tgt * p;
-      if (p >= 1) {
-        this._halt(a);
-        this.cur = 1 - this.cur;
-        this.curTrack = this.nextTrack;
-        this.nextTrack = -1;
-        this.state = 'playing';
-      }
+  // track hraje: s rezervou přednačti další a na konci začni crossfade
+  _tickPlaying(current, target, now) {
+    current.volume = target; // po náběhu plná hlasitost (ztlumení řeší applyMute pozastavením)
+    const dur = current.duration;
+    if (!dur || !isFinite(dur)) return;
+    // přednačti další track s rezervou (ať crossfade nemá díru)
+    if (this.nextTrack < 0 && current.currentTime >= dur - this.crossfadeSec - this.preloadLeadSec) {
+      this.nextTrack = this._next(this.currentTrack);
+      const incoming = this._otherPlayer();
+      incoming.src = PS.MUSIC[this.nextTrack];
+      try { incoming.load(); } catch (e) { /* noop */ }
     }
-    this.raf = requestAnimationFrame(() => this._tick());
+    // crossfade VŽDY až na konci tracku
+    if (current.currentTime >= dur - this.crossfadeSec) {
+      if (this.nextTrack < 0) this.nextTrack = this._next(this.currentTrack);
+      const incoming = this._otherPlayer();
+      incoming.volume = 0;
+      this._cue(incoming, this.nextTrack);
+      current.onended = null;               // odcházející: jeho konec už přechod neřeší
+      incoming.onended = () => this._forceNext();
+      this.state = 'crossfade';
+      this.phaseStart = now;
+    }
+  },
+
+  // prolínání: odcházející track slábne, příchozí sílí; na konci se přehrávače prohodí
+  _tickCrossfade(current, target, now) {
+    const incoming = this._otherPlayer();
+    const progress = Math.min(1, (now - this.phaseStart) / (this.crossfadeSec * 1000));
+    current.volume = target * (1 - progress);
+    incoming.volume = target * progress;
+    if (progress >= 1) {
+      this._halt(current);
+      this.activePlayerIndex = 1 - this.activePlayerIndex;
+      this.currentTrack = this.nextTrack;
+      this.nextTrack = -1;
+      this.state = 'playing';
+    }
   },
 };

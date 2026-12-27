@@ -237,3 +237,7 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
 - `index.html`, `soukromi.html`, `stats.js` a `stats-server/` (všechny soubory)
 - `games/party-survivors/leaderboard-server/src/` a `tests/`
 - `games/pong/index.html`
+- `games/party-survivors/js/`: `data.js`, `ui.js`, `touch.js`, `music.js`, `systems/` (oba soubory)
+  a ze `scenes/` `GameScene.js`, `HUDScene.js`, `LevelUpScene.js`, `RundaScene.js`, `MenuScene.js`,
+  `LeaderboardScene.js`, `HeroSelectScene.js`
+- `games/party-survivors/tools/balance-sim.js`

@@ -1,20 +1,26 @@
 // ============================================================
-// Spawner v2 — nekonečná progrese tierů + bossové
+// Spawner — kdy a kde se objeví nepřátelé a bossové (nekonečná progrese).
 //
-// Tier n (každých tierSeconds): typ (n-1)%5, level ⌊(n-1)/5⌋+1, síla n
-//   gufrau(1) kravaťáci(2) pikaři(3) rodiče(4) policisté(5) gufrau lv2(6)…
-// Boss: časový plán (bossFirst ~2:30, pak à bossInterval ~4:30); n-tý boss
-//   má sílu 5n (B = 5, 10, 15, 20, 25, 30…)
-//   cyklus: Kato Rohony Churaq Haades Schýza → Kato lv2 …
+// Tier n (každých tierSeconds času runu): nepřátelé síly n — typ se střídá
+//   gufrau → kravaťáci → pikaři → rodiče → policisté, po každém kole o úroveň výš.
+// Spawn: stálý proud + krátké vlnky + občas telegrafovaná horda (PS.BALANCE).
+// Boss: podle časového plánu (bossFirst, pak à bossInterval), v cyklu PS.BOSSES.
+// Pohyb, poškození a ring kolem bosse řeší GameScene; spawner jen vytváří.
+// Během souboje s bossem GameScene spawner neaktualizuje.
+// Navíc pomocné funkce k úrovním nepřátel (tierInfo, enemyStrength, restoreTint).
 // ============================================================
 window.PS = window.PS || {};
 
-// info o nepříteli podle síly
+// typ a úroveň nepřítele podle síly (síla 1 = gufrau lv1, 6 = gufrau lv2…)
 PS.tierInfo = (strength) => {
-  const idx = (strength - 1) % 5;
-  const level = Math.floor((strength - 1) / 5) + 1;
+  const typeCount = PS.ENEMIES.length;
+  const idx = (strength - 1) % typeCount;
+  const level = Math.floor((strength - 1) / typeCount) + 1;
   return { type: PS.ENEMIES[idx], level };
 };
+
+// síla nepřítele daného typu a úrovně (opak PS.tierInfo)
+PS.enemyStrength = (type, level) => PS.ENEMIES.indexOf(type) + 1 + PS.ENEMIES.length * (level - 1);
 
 // Barva úrovně nepřítele (enemy.baseTint, null = bez zabarvení). Volá ji spawn i konec záblesku
 // po zásahu, jinak by zasažený silnější nepřítel zbělal a vypadal jako první úroveň.
@@ -25,96 +31,102 @@ PS.restoreTint = (enemy) => {
 PS.Spawner = class Spawner {
   constructor(scene) {
     this.scene = scene;
-    this.elapsed = 0;
+    const balance = PS.BALANCE;
     this.lastTier = 0;
-    this.spawnAcc = 0;                  // akumulátor stálého proudu (nepřátel/s)
-    const B = PS.BALANCE;
+    this.trickleBacklog = 0;  // nastřádaný zlomek nepřátel stálého proudu
     this.surgeUntil = 0;
-    this.nextSurge = B.surge.period * (0.5 + Math.random() * 0.4); // první vlnka ~25-45 s
-    this.nextHorde = B.horde.period * (0.8 + Math.random() * 0.4); // první horda ~2,1-3 min
-    this.bossCount = 0;                 // kolik bossů už přišlo
-    this.nextBoss = B.bossFirst;        // čas příchodu dalšího bosse (s)
+    this.nextSurge = balance.surge.period * Phaser.Math.FloatBetween(balance.surge.firstAt.min, balance.surge.firstAt.max);
+    this.nextHorde = balance.horde.period * Phaser.Math.FloatBetween(balance.horde.firstAt.min, balance.horde.firstAt.max);
+    this.bossCount = 0;       // kolik bossů už přišlo
+    this.nextBoss = balance.bossFirst; // čas příchodu dalšího bosse (s)
   }
 
+  // Čas runu (s) — stojí během souboje s bossem stejně jako skóre, takže
+  // tiery, vlnky i bossové se počítají jen z času mimo souboje.
+  runTime() { return this.scene.survivalTime; }
+
   tier() {
-    return Math.floor(this.elapsed / PS.BALANCE.tierSeconds) + 1;
+    return Math.floor(this.runTime() / PS.BALANCE.tierSeconds) + 1;
   }
 
   // Nerovnoměrný spawn (VS styl): slabší STÁLÝ proud podle `spawnRate` +
   // krátké VLNKY (`surge`) + občas velká telegrafovaná HORDA (`spawnHorde`).
   update(dt) {
-    this.elapsed += dt;
-    const B = PS.BALANCE, now = this.elapsed;
+    const balance = PS.BALANCE, now = this.runTime();
     const tier = this.tier();
-    if (tier > this.lastTier) { this.lastTier = tier; this.onNewTier(tier); }
+    if (tier > this.lastTier) { this.lastTier = tier; this.announceTier(tier); }
 
-    // boss à bossInterval (první v bossFirst); n-tý boss má sílu 5n = cyklus
-    // skinů Kato/Rohony/… Guard: žádný boss během běžícího souboje (pokud čas
-    // vyprší uprostřed fightu, počká a spustí se hned po jeho skončení).
+    // Boss podle plánu. Podmínka na souboj je pojistka — během souboje GameScene
+    // spawner vůbec nevolá, ale dva souboje naráz nesmí vzniknout nikdy.
     if (now >= this.nextBoss && !this.scene.bossFight) {
       this.bossCount++;
-      this.nextBoss = now + B.bossInterval;
-      this.spawnBoss(this.bossCount * 5);
+      this.nextBoss = now + balance.bossInterval;
+      this.spawnBoss(this.bossCount);
     }
 
     // malá vlnka — krátké zvýšení proudu (občasný nápor mezi klidem)
     if (now >= this.nextSurge) {
-      this.surgeUntil = now + B.surge.dur;
-      this.nextSurge = now + B.surge.period * (0.8 + Math.random() * 0.5);
+      this.surgeUntil = now + balance.surge.dur;
+      this.nextSurge = now + balance.surge.period * Phaser.Math.FloatBetween(balance.surge.gap.min, balance.surge.gap.max);
     }
     // velká horda — jednorázový soustředěný nápor s telegrafem
     if (now >= this.nextHorde) {
-      this.nextHorde = now + B.horde.period * (0.85 + Math.random() * 0.35);
+      this.nextHorde = now + balance.horde.period * Phaser.Math.FloatBetween(balance.horde.gap.min, balance.horde.gap.max);
       this.spawnHorde(tier);
     }
 
     // stálý proud podle rate (nepřátel/s); během vlnky × surge.mult
-    const surge = now < this.surgeUntil ? B.surge.mult : 1;
-    this.spawnAcc += B.spawnRate(now) * surge * dt;
-    let budget = B.maxEnemies - this.scene.enemies.countActive(true);
-    while (this.spawnAcc >= 1 && budget > 0) {
-      this.spawnAcc -= 1; budget--;
+    const surge = now < this.surgeUntil ? balance.surge.mult : 1;
+    this.trickleBacklog += balance.spawnRate(now) * surge * dt;
+    let budget = balance.maxEnemies - this.scene.enemies.countActive(true);
+    while (this.trickleBacklog >= 1 && budget > 0) {
+      this.trickleBacklog -= 1; budget--;
       this.spawnTrickle(tier);
     }
-    if (this.spawnAcc > 4) this.spawnAcc = 4; // strop akumulace (po stropu/pauze nenaskáče naráz)
+    // po plném stropu nepřátel nebo dlouhém snímku nenaskáčou všichni naráz
+    if (this.trickleBacklog > balance.spawnBacklogMax) this.trickleBacklog = balance.spawnBacklogMax;
   }
 
-  onNewTier(tier) {
-    if (tier > 1) {
-      const info = PS.tierInfo(tier);
-      this.scene.events.emit('announce', {
-        text: `PŘICHÁZEJÍ: ${info.type.name.toUpperCase()}${info.level > 1 ? ' LV ' + info.level : ''}`,
-        color: PS.COLORS.orange,
-      });
-    }
-    // (bossové se nyní spouští časově v update(), ne podle tieru)
+  announceTier(tier) {
+    if (tier === 1) return; // první tier začíná se hrou, není co hlásit
+    const info = PS.tierInfo(tier);
+    this.scene.events.emit('announce', {
+      text: `PŘICHÁZEJÍ: ${info.type.name.toUpperCase()}${info.level > 1 ? ' LV ' + info.level : ''}`,
+      color: PS.COLORS.orange,
+    });
   }
 
-  // jeden nepřítel ze stálého proudu — mix sil 60/25/15 %, intercept směru pohybu
+  // Síla nového nepřítele: většinou aktuální tier, občas o jeden či dva slabší.
+  // mix = [podíl tieru, podíl tieru − 1]; zbytek je tier − 2 (nejméně síla 1).
+  pickStrength(tier, mix) {
+    const roll = Math.random();
+    if (roll < mix[0]) return tier;
+    if (roll < mix[0] + mix[1]) return Math.max(1, tier - 1);
+    return Math.max(1, tier - 2);
+  }
+
+  // jeden nepřítel ze stálého proudu — přednostně ve směru pohybu hrdiny
   spawnTrickle(tier) {
-    const r = Math.random();
-    const s = r < 0.6 ? tier : r < 0.85 ? Math.max(1, tier - 1) : Math.max(1, tier - 2);
-    const pos = this.ringPosition(490, 595, true); // bias do směru pohybu — nelze utíkat donekonečna
-    this.spawnEnemyAt(s, pos.x, pos.y);
+    const strength = this.pickStrength(tier, PS.BALANCE.trickleMix);
+    const pos = this.ringPosition(PS.BALANCE.trickleRing);
+    this.spawnEnemyAt(strength, pos.x, pos.y);
   }
 
   // velká HORDA — soustředěný nápor z jednoho směru (přednostně kam hrdina míří,
   // aby nešel jen obejít) + telegraf (hláška, otřes kamery, zvuk). Roste s tierem.
   spawnHorde(tier) {
-    const B = PS.BALANCE, m = B.mapSize, scene = this.scene;
-    const count = Math.min(B.horde.size(tier), B.maxEnemies - scene.enemies.countActive(true));
+    const balance = PS.BALANCE, horde = balance.horde, scene = this.scene;
+    const count = Math.min(horde.size(tier), balance.maxEnemies - scene.enemies.countActive(true));
     if (count <= 0) return;
-    const v = scene.player.body && scene.player.body.velocity;
-    const base = (v && (Math.abs(v.x) > 10 || Math.abs(v.y) > 10))
-      ? Math.atan2(v.y, v.x) : Math.random() * Math.PI * 2;
+    const heading = this.playerHeading();
+    const base = heading !== null ? heading : Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
-      const a = base + (Math.random() - 0.5) * 1.4; // oblouk ±0,7 rad kolem směru
-      const d = 470 + Math.random() * 190;
-      const r = Math.random();
-      const s = r < 0.5 ? tier : r < 0.8 ? Math.max(1, tier - 1) : Math.max(1, tier - 2);
-      this.spawnEnemyAt(s,
-        Phaser.Math.Clamp(scene.player.x + Math.cos(a) * d, 30, m - 30),
-        Phaser.Math.Clamp(scene.player.y + Math.sin(a) * d, 30, m - 30));
+      const angle = base + (Math.random() - 0.5) * horde.arc;
+      const dist = Phaser.Math.FloatBetween(horde.dist.min, horde.dist.max);
+      const strength = this.pickStrength(tier, horde.mix);
+      const pos = scene.clampToMap(scene.player.x + Math.cos(angle) * dist,
+        scene.player.y + Math.sin(angle) * dist, balance.mapEdgeMargin.enemy);
+      this.spawnEnemyAt(strength, pos.x, pos.y);
     }
     scene.events.emit('announce', { text: 'PŘICHÁZÍ NÁVAL!', color: PS.COLORS.orange });
     scene.cameras.main.shake(220, 0.004);
@@ -122,111 +134,104 @@ PS.Spawner = class Spawner {
   }
 
   spawnEnemyAt(strength, x, y) {
-    const scene = this.scene;
+    const scene = this.scene, balance = PS.BALANCE, look = PS.LEVEL_LOOK;
     const info = PS.tierInfo(strength);
+    const texture = 'enemy-' + info.type.id;
 
-    const enemy = scene.enemies.get(x, y, 'enemy-' + info.type.id);
+    const enemy = scene.enemies.get(x, y, texture);
     if (!enemy) return null;
-    // POOL: group.get() při recyklaci texturu NEnastaví → jinak by recyklovaný
-    // sprite zůstal se skinem předchozího typu nepřítele. Nastavit ručně.
-    enemy.setTexture('enemy-' + info.type.id);
-    enemy.setActive(true).setVisible(true);
-    enemy.body.enable = true;
-    enemy.body.reset(x, y);
+    // Pool: group.get() recyklovanému spritu texturu NEnastaví — jinak by
+    // zůstal se skinem předchozího typu nepřítele.
+    enemy.setTexture(texture);
+    scene.revive(enemy, x, y);
     enemy.setDepth(5);
 
-    // vizuální odlišení levelů: větší + tmavěji tónované
-    const lvlScale = 1 + (info.level - 1) * 0.13;
-    enemy.setScale(lvlScale);
-    const tints = [null, 0xffc9c9, 0xff9e9e, 0xd49eff, 0x9effd2, 0xffe09e];
-    enemy.baseTint = tints[Math.min(info.level - 1, tints.length - 1)]; // po záblesku zásahu se vrací
+    // vizuální odlišení levelů: větší + jinak tónované (tón se po záblesku zásahu vrací)
+    enemy.setScale(1 + (info.level - 1) * look.enemyScalePerLevel);
+    enemy.baseTint = look.enemyTints[Math.min(info.level - 1, look.enemyTints.length - 1)];
     PS.restoreTint(enemy);
-    enemy.body.setSize(28, 38, true);
+    enemy.body.setSize(balance.bodies.enemy.w, balance.bodies.enemy.h, true);
 
     enemy.isBoss = false;
     enemy.strength = strength;
     enemy.level = info.level; // úroveň typu (lv2+ odolává odhozu — viz GameScene.knockback)
-    enemy.hp = PS.BALANCE.enemyHp(strength);
+    enemy.hp = balance.enemyHp(strength);
     enemy.maxHp = enemy.hp;
-    enemy.dmg = PS.BALANCE.enemyDmg(strength);
-    enemy.speed = PS.BALANCE.enemySpeed(strength) * info.type.speedMult; // typová rychlost
+    enemy.dmg = balance.enemyDmg(strength);
+    enemy.speed = balance.enemySpeed(strength) * info.type.speedMult; // typová rychlost
     enemy.xp = strength; // hodnota gemu
-
-    // reset stavových efektů (pooling!)
-    enemy.slowUntil = 0; enemy.slowPct = 0;
-    enemy.dotUntil = 0; enemy.dotDps = 0;
-    enemy.kbUntil = 0; enemy.stunUntil = 0;
-    enemy.lastOrbHit = -1e9; // hluboká minulost (gameTime startuje na 0)
-    enemy.ringWall = false;
+    this.resetCombatState(enemy);
     return enemy;
   }
 
-  spawnBoss(strength) {
-    const scene = this.scene;
-    const cycleIdx = (strength / 5 - 1) % 5;        // 0..4 → Kato..Schýza
-    const level = Math.floor((strength - 5) / 25) + 1; // Kato(5)=1 … Kato(30)=2
-    const def = PS.BOSSES[cycleIdx];
+  // Pool: recyklovaný nepřítel nesmí zdědit zpomalení, DoT, odhoz ani omráčení
+  // po předchozím, ani místo ve zdi ringu.
+  resetCombatState(enemy) {
+    enemy.slowUntil = 0; enemy.slowPct = 0;
+    enemy.dotUntil = 0; enemy.dotDps = 0;
+    enemy.kbUntil = 0; enemy.stunUntil = 0;
+    enemy.lastOrbHit = -Infinity; // panáky ho smějí zasáhnout hned
+    enemy.ringWall = false;
+  }
+
+  // n-tý boss (od 1): typ podle cyklu PS.BOSSES, každý další cyklus o úroveň výš
+  spawnBoss(n) {
+    const scene = this.scene, balance = PS.BALANCE;
+    const def = PS.BOSSES[(n - 1) % PS.BOSSES.length];
+    const level = Math.floor((n - 1) / PS.BOSSES.length) + 1;
+    const strength = n * balance.bossStrengthStep;
 
     // aréna: střed = pozice hráče, oříznutá tak, aby se celý ring vešel do mapy
-    const r = PS.BALANCE.arenaRadius;
-    const m = PS.BALANCE.mapSize;
-    const cx = Phaser.Math.Clamp(scene.player.x, r + 80, m - r - 80);
-    const cy = Phaser.Math.Clamp(scene.player.y, r + 80, m - r - 80);
+    const edge = balance.arenaRadius + balance.arenaMapMargin;
+    const cx = Phaser.Math.Clamp(scene.player.x, edge, balance.mapSize - edge);
+    const cy = Phaser.Math.Clamp(scene.player.y, edge, balance.mapSize - edge);
 
-    // 1) nejdřív se uzavře ring (boss zatím není), 2) po 2 s se boss objeví UVNITŘ.
-    // Dřív boss vznikal současně s ringem a dav ho při uzavírání vytlačil ven →
-    // nedostal se zpět dovnitř (nešel přes zeď nepřátel). Takhle vznikne až v aréně.
+    // Nejdřív se uzavře ring, boss se objeví až potom UVNITŘ. Kdyby vznikl
+    // současně s ringem, dav by ho při uzavírání vytlačil ven a přes zeď
+    // nepřátel by se zpátky nedostal.
     scene.startBossFight(cx, cy);
-    scene.time.delayedCall(2000, () => this.placeBoss(def, level, strength));
+    scene.time.delayedCall(balance.bossArriveDelayMs, () => this.placeBoss(def, level, strength));
   }
 
   // boss se objeví NÁHODNĚ uvnitř už uzavřeného ringu (ne přímo na hrdinovi)
   placeBoss(def, level, strength) {
-    const scene = this.scene;
-    if (scene.over || !scene.bossFight) return; // hra skončila / ring se mezitím rozpadl
+    const scene = this.scene, balance = PS.BALANCE, look = PS.LEVEL_LOOK;
+    if (scene.isGameOver || !scene.bossFight) return; // hra skončila / ring se mezitím rozpadl
     const { cx, cy, r } = scene.bossFight;
 
-    // náhodná pozice uvnitř ringu (do ~0,7r od středu), ale ne přilepená na hrdinu
+    const spot = balance.bossSpawn;
     let bx, by, tries = 0;
     do {
-      const ang = Math.random() * Math.PI * 2;
-      const rad = (0.25 + Math.random() * 0.45) * r;
-      bx = cx + Math.cos(ang) * rad;
-      by = cy + Math.sin(ang) * rad;
-    } while (++tries < 8 && Phaser.Math.Distance.Between(bx, by, scene.player.x, scene.player.y) < 150);
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Phaser.Math.FloatBetween(spot.minR, spot.maxR) * r;
+      bx = cx + Math.cos(angle) * dist;
+      by = cy + Math.sin(angle) * dist;
+    } while (++tries < spot.tries
+      && Phaser.Math.Distance.Between(bx, by, scene.player.x, scene.player.y) < spot.minPlayerDist);
 
-    const boss = scene.enemies.get(bx, by, 'boss-' + def.id);
+    const texture = 'boss-' + def.id;
+    const boss = scene.enemies.get(bx, by, texture);
     if (!boss) return;
-    // POOL: group.get() při recyklaci mrtvého spritu NEnastaví texturu (jen pozici),
-    // takže by boss zdědil skin po předchozím nepříteli/bossovi → nutno explicitně.
-    boss.setTexture('boss-' + def.id);
-    boss.setActive(true).setVisible(true);
-    boss.body.enable = true;
-    boss.body.reset(bx, by);
+    boss.setTexture(texture); // pool: viz spawnEnemyAt
+    scene.revive(boss, bx, by);
     boss.setDepth(6);
-    boss.setScale(2.1 + (level - 1) * 0.25);
-    boss.baseTint = level > 1 ? 0xff9e9e : null; // po záblesku zásahu se vrací
+    boss.setScale(look.bossScale + (level - 1) * look.bossScalePerLevel);
+    boss.baseTint = level > 1 ? look.bossTint : null; // po záblesku zásahu se vrací
     PS.restoreTint(boss);
-    boss.body.setSize(40, 50, true);
+    boss.body.setSize(balance.bodies.boss.w, balance.bodies.boss.h, true);
 
     boss.isBoss = true;
-    boss.bossDef = def;
-    boss.bossLevel = level;
+    boss.level = level;
     boss.bossName = def.name.toUpperCase() + (level > 1 ? ' LV ' + level : '');
     boss.mechanic = def.mechanic;
-    boss.atkAcc = 0;
+    boss.attackAcc = 0;
     boss.strength = strength;
-    boss.hp = PS.BALANCE.bossHp(strength);
+    boss.xp = strength; // hodnota každého z gemů, které poražený boss rozsype
+    boss.hp = balance.bossHp(strength);
     boss.maxHp = boss.hp;
-    boss.dmg = PS.BALANCE.bossDmg(strength);
-    boss.speed = 42 + 3 * (level - 1); // rychlejší než dřív (29), pořád « hrdina (126)
-    boss.xp = strength; // killEnemy bossům rozsype víc gemů
-
-    boss.slowUntil = 0; boss.slowPct = 0;
-    boss.dotUntil = 0; boss.dotDps = 0;
-    boss.kbUntil = 0; boss.stunUntil = 0;
-    boss.lastOrbHit = -1e9; // hluboká minulost (stejně jako běžní nepřátelé) — první zásah panáků hned
-    boss.ringWall = false;
+    boss.dmg = balance.bossDmg(strength);
+    boss.speed = balance.bossSpeed(level);
+    this.resetCombatState(boss);
 
     scene.bossFight.boss = boss; // teprve teď je v aréně skutečný boss
     scene.events.emit('announce', { text: `BOSS: ${boss.bossName}!`, color: PS.COLORS.red });
@@ -234,33 +239,37 @@ PS.Spawner = class Spawner {
     PS.Audio.boss();
   }
 
-  // pozice na prstenci kolem hráče, oříznutá na hranice mapy
-  // biased=true: když se hráč hýbe, spawn převážně ve směru pohybu (interception jako VS)
-  ringPosition(minR, maxR, biased = false) {
-    const scene = this.scene;
+  // Směr pohybu hrdiny (rad), nebo null, když skoro stojí.
+  playerHeading() {
+    const v = this.scene.player.body && this.scene.player.body.velocity;
+    const min = PS.BALANCE.spawnBias.minSpeed;
+    return v && (Math.abs(v.x) > min || Math.abs(v.y) > min) ? Math.atan2(v.y, v.x) : null;
+  }
+
+  // Náhodná pozice na prstenci `ring` ({ min, max }) kolem hráče, oříznutá na mapu.
+  // Když se hráč hýbe, převážně ve směru pohybu (nepřátelé mu jdou naproti jako ve VS).
+  ringPosition(ring) {
+    const scene = this.scene, bias = PS.BALANCE.spawnBias;
+    const heading = this.playerHeading();
     let angle;
-    const v = scene.player.body && scene.player.body.velocity;
-    if (biased && v && (Math.abs(v.x) > 10 || Math.abs(v.y) > 10) && Math.random() < 0.65) {
-      angle = Math.atan2(v.y, v.x) + (Math.random() - 0.5) * Math.PI * 1.2; // ±108° kolem směru
+    if (heading !== null && Math.random() < bias.chance) {
+      angle = heading + (Math.random() - 0.5) * bias.arc;
     } else {
       angle = Math.random() * Math.PI * 2;
     }
-    const r = minR + Math.random() * (maxR - minR);
-    const m = PS.BALANCE.mapSize;
-    return {
-      x: Phaser.Math.Clamp(scene.player.x + Math.cos(angle) * r, 30, m - 30),
-      y: Phaser.Math.Clamp(scene.player.y + Math.sin(angle) * r, 30, m - 30),
-    };
+    const r = Phaser.Math.FloatBetween(ring.min, ring.max);
+    return scene.clampToMap(scene.player.x + Math.cos(angle) * r,
+      scene.player.y + Math.sin(angle) * r, PS.BALANCE.mapEdgeMargin.enemy);
   }
 
   // nepřátelé příliš daleko se přemístí zpět k okraji obrazovky (bossové a ring ne)
   recycleFar() {
-    const scene = this.scene;
+    const scene = this.scene, recycle = PS.BALANCE.recycle;
     scene.enemies.children.iterate(e => {
       if (!e || !e.active || e.isBoss || e.ringWall) return;
       const d = Phaser.Math.Distance.Between(e.x, e.y, scene.player.x, scene.player.y);
-      if (d > 1050) {
-        const pos = this.ringPosition(525, 595, true);
+      if (d > recycle.farDist) {
+        const pos = this.ringPosition(recycle.ring);
         e.body.reset(pos.x, pos.y);
       }
     });

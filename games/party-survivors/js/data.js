@@ -1,6 +1,8 @@
 // ============================================================
-// Party Survivors — herní data (přepis z logika.xlsx)
-// + balanc konstanty (finální ladění ve Fázi 6)
+// Party Survivors — herní data a všechna laditelná čísla hry
+// (hrdinové, útoky a perky, upgrady, klíče, nepřátelé, bossové, balanc).
+// Logika ve scénách a systémech čísla jen čte; vzhled efektů (barvy, délky
+// animací) zůstává u kódu, který je kreslí.
 // ============================================================
 window.PS = window.PS || {};
 
@@ -99,12 +101,15 @@ PS.HEROES = [
 // Každý útok má unikátní profil. Osy různorodosti:
 //   aim:   'facing'  = míří kam je hrdina otočený (blití, pivo)
 //          'nearest' = míří na nejbližšího nepřítele (chcaní, vajgly, list);
-//                      lahvác = náhodný z několika nejbližších (auto-cíl)
-//          'self'    = pevný vzor kolem hrdiny (tagování, dým, panáky)
-//   DMG/CD profil: nuke (lahvác 27 / 3,9 s) … rychlopalba (vajgly 6 / 0,62 s)
+//                      lahváč = náhodný z několika nejbližších (auto-cíl)
+//          'self'    = vzor kolem hrdiny (tagování, dým, panáky); první
+//                      obláček dýmu přitom vyrazí k nejbližšímu
+//   DMG/CD profil: nuke (lahváč: velký zásah, dlouhý cooldown) … rychlopalba (vajgly)
 //   multi-target:  pierce (chcaní) / odrazy mezi nepřáteli (vajgly) /
 //                  neomezené AoE (blití, pivo, dým) / limit cílů (list)
-//   control:       knockback 0–4, stun (list, lahvác), slow (vajgly, dým, kaluže)
+//   control:       knockback 0–4, stun (list, lahváč), slow (vajgly, dým, kaluže)
+// Popisná pole (kód je nečte, jen třídí útoky pro člověka): aim, pierce: Infinity
+// u plošných útoků, knockback: 0.
 // desc = text na level-up kartě (gameplay), anim = popis vizuálu
 // POZN. tempo hry: všechny rychlosti i vzdálenosti ve hře jsou globálně ×0,7
 // (zpomalení hry); časy (CD, tiky, trvání) zůstaly — balanc v časové doméně
@@ -142,6 +147,8 @@ PS.ATTACKS = {
     dmg: 18, cd: 4.2,
     targetRange: 170, targetPool: 4, // auto-cíl: náhodný z N nejbližších v dosahu
     hitR: 16,                        // poloměr přímého zásahu (plný DMG + stun)
+    flightMs: 430,                   // doba letu lahváče k cíli
+    missFan: 0.42,                   // rad — rozestup hodů naprázdno (perk „hod navíc", bez cílů)
     burst: { r: 52, dmg: 8 },
     shards: { r: 40, dur: 4, dmg: 3, tick: 0.5 },
     knockback: 2, // střední
@@ -154,15 +161,21 @@ PS.ATTACKS = {
     // Nerf na dálku („daň za bezpečí") — slabší a kratší, pořád nejrychlejší.
     dmg: 7, cd: 0.55, range: 110, bounces: 3, bounceRange: 110,
     slow: { pct: 0.20, dur: 1.2 }, knockback: 0,
+    // let vajglu: rychlost × život = dolet (rychlost podléhá tempu ×0,7, laď je spolu)
+    speed: 300, life: 1.2,
+    homingTurn: 3.0,     // rad/s — jak ostře se vajgl stáčí za cílem
+    bounceMinLife: 0.6,  // s — po odrazu vajgl žije aspoň tak dlouho, ať k dalšímu doletí
+    secondSpread: 0.45,  // rad — perk „dvojité plivnutí" bez druhého cíle: odchylka od směru pohledu
   },
   pivo: {
     name: 'rozlejvání piva', archetype: 'sweep', aim: 'facing',
     anim: 'pohnutí půllitrem plného piva směrem od hrdiny a jeho vylití',
     desc: 'Těžké máchnutí ve směru pohledu: široký oblouk, vysoký DMG a odhoz. Kaluž zpomaluje.',
-    // Nerf (anti-AFK): s perky „dozadu"+„šířka" tvořilo neprůchodnou 360° zeď
-    // s odhozem — užší oblouk, slabší odhoz, delší CD. Coverage perk zůstal.
+    // Anti-AFK: ani s perky „dozadu" + „šířka" nesmí vzniknout neprůchodná 360°
+    // zeď s odhozem — proto užší oblouk, jen střední odhoz a delší CD.
     dmg: 23, cd: 1.7, angle: 120, range: 105, pierce: Infinity,
-    puddle: { r: 38, dur: 2.5, slow: 0.20 }, knockback: 2, // střední
+    // kaluž leží ve směru máchnutí, `offset` = podíl dosahu od hrdiny
+    puddle: { r: 38, dur: 2.5, slow: 0.20, offset: 0.6 }, knockback: 2, // střední
   },
   dym: {
     name: 'vypouštění dýmu', archetype: 'ricochet', aim: 'self',
@@ -170,8 +183,9 @@ PS.ATTACKS = {
     desc: 'Obláček dýmu se převaluje v poli kolem hrdiny, odráží se od neviditelných stěn a dusí každého, kým prostoupí. Za sebou nechává zpomalující clonu.',
     // Pomalý valivý obláček (ne střela) + slow stopa (trail v GameScene
     // .updateProjectiles): část DPS nahrazuje utilita clony.
+    // hitR čte jen tools/balance-sim.js — ve hře obláček zasahuje svým fyzikálním tělem
     dmg: 9, cd: 1.8, speed: 200, life: 2.4, box: 115, hitR: 13, rehit: 0.55,
-    slow: 0.2, knockback: 0,
+    slow: { pct: 0.2, dur: 0.5 }, knockback: 0,
     trail: { every: 0.25, r: 26, slow: 0.25, dur: 1.6 }, // zpomalující clona za obláčkem
   },
   panaky: {
@@ -179,6 +193,7 @@ PS.ATTACKS = {
     anim: 'štamprlata (panáky) vykopnutá do orbitu, krouží kolem hrdiny',
     desc: 'Obranný perimetr: 2 panáky krouží kolem hrdiny — stálý kontaktní DMG a malý odhoz.',
     count: 2, r: 56, period: 1.4, dmg: 8, rehit: 0.95, knockback: 1, // malý
+    hitR: 22, // poloměr zásahu jednoho panáku
   },
   list: {
     name: 'facka listem', archetype: 'slap', aim: 'nearest',
@@ -186,49 +201,52 @@ PS.ATTACKS = {
     desc: 'Rychlé facky do oblouku (až 4 cíle): KAŽDÝ zásah odráží + 25% šance na stun.',
     dmg: 24, cd: 0.68, angle: 72, range: 96, targets: 4,
     knockback: 4, // obrovský — odrazí každého zasaženého
-    dmgPerLevel: 0.35, // strmější růst DMG než globál (0,25) → efektivní late-game na blízko
+    dmgPerLevel: 0.35, // strmější růst DMG než PS.BALANCE.weaponDmgPerLevel → efektivní late-game na blízko
     stun: { chance: 0.25, dur: 0.5 },
   },
 };
 
-// ---------- Perky útoků — druhá osa vylepšování vedle „+25 % DMG" ----------
+// ---------- Perky útoků — druhá osa vylepšování vedle zesílení útoku o level ----------
 // Každý vlastněný útok nabízí při level-upu kromě DMG i perk(y) s vlastním
 // malým stropem (cap). Důraz na počty: projektily/odrazy/cíle/zóny navíc.
-// Efekty čte PS.Weapon přes this.perk(id) — viz weapons.js.
+// `value` = účinek JEDNÉ úrovně perku (jednotka u každého perku v komentáři);
+// perk bez `value` je přepínač se stropem 1. Popis `desc` musí s `value` sedět.
+// Efekty čte PS.Weapon přes perk(id) a perkBonus(id) — viz weapons.js.
+// ID perků jsou i klíče textů ve wording.xlsx — nepřejmenovávat.
 PS.WEAPON_PERKS = {
   bliti: [
-    { id: 'davka', name: 'hustší proud', cap: 2, desc: 'Blití chrlí rychleji (kratší prodleva mezi útoky).' },
-    { id: 'kuzel', name: 'širší kužel',  cap: 2, desc: 'Kužel blití je o 15° širší.' },
+    { id: 'davka', name: 'hustší proud', cap: 2, value: 0.82, desc: 'Blití chrlí rychleji (kratší prodleva mezi útoky).' }, // násobek prodlevy proudu
+    { id: 'kuzel', name: 'širší kužel',  cap: 2, value: 15,   desc: 'Kužel blití je o 15° širší.' },                         // ° navíc
   ],
   chcani: [
-    { id: 'pierce',  name: 'silnější proud', cap: 2, desc: 'Proud chcanek probodne o 2 nepřátele víc.' },
-    { id: 'dvojity', name: 'dvojitý proud',  cap: 1, desc: 'Zasáhne i druhého nejbližšího nepřítele.' },
+    { id: 'pierce',  name: 'silnější proud', cap: 2, value: 2, desc: 'Proud chcanek probodne o 2 nepřátele víc.' }, // nepřátel navíc
+    { id: 'dvojity', name: 'dvojitý proud',  cap: 1,           desc: 'Zasáhne i druhého nejbližšího nepřítele.' },
   ],
   tagovani: [
-    { id: 'tag', name: 'další tag', cap: 2, desc: 'Na zemi může ležet o 1 tag víc.' },
+    { id: 'tag', name: 'další tag', cap: 2, value: 1, desc: 'Na zemi může ležet o 1 tag víc.' }, // zón navíc
   ],
   lahvac: [
-    { id: 'runda', name: 'hod navíc', cap: 2, desc: 'Hází o 1 lahváč víc (na dalšího nepřítele).' },
+    { id: 'runda', name: 'hod navíc', cap: 2, value: 1, desc: 'Hází o 1 lahváč víc (na dalšího nepřítele).' }, // hodů navíc
   ],
   vajgly: [
-    { id: 'odraz',   name: 'lepivý vajgl',     cap: 2, desc: 'Vajgl se odrazí o 1 nepřítele dál.' },
-    { id: 'dvojite', name: 'dvojité plivnutí', cap: 1, desc: 'Plivne 2 vajgly najednou, každý na jiný cíl.' },
+    { id: 'odraz',   name: 'lepivý vajgl',     cap: 2, value: 1, desc: 'Vajgl se odrazí o 1 nepřítele dál.' }, // odrazů navíc
+    { id: 'dvojite', name: 'dvojité plivnutí', cap: 1,           desc: 'Plivne 2 vajgly najednou, každý na jiný cíl.' },
   ],
   pivo: [
-    { id: 'dozadu', name: 'máchnutí dozadu', cap: 1, desc: 'Druhé máchnutí pokryje i prostor za hrdinou.' },
-    { id: 'sirka',  name: 'širší oblouk',    cap: 2, desc: 'Oblouk máchnutí je o 15° širší.' },
+    { id: 'dozadu', name: 'máchnutí dozadu', cap: 1,            desc: 'Druhé máchnutí pokryje i prostor za hrdinou.' },
+    { id: 'sirka',  name: 'širší oblouk',    cap: 2, value: 15, desc: 'Oblouk máchnutí je o 15° širší.' }, // ° navíc
   ],
   dym: [
-    { id: 'sipka',  name: 'další obláček', cap: 2, desc: 'Vypustí o 1 obláček dýmu víc (na jiný směr).' },
-    { id: 'odrazy', name: 'hustší dým',  cap: 1, desc: 'Obláček vydrží dýmit o 1 s déle — víc odrazů a zásahů.' },
+    { id: 'sipka',  name: 'další obláček', cap: 2, value: 1, desc: 'Vypustí o 1 obláček dýmu víc (na jiný směr).' },          // obláčků navíc
+    { id: 'odrazy', name: 'hustší dým',  cap: 1, value: 1, desc: 'Obláček vydrží dýmit o 1 s déle — víc odrazů a zásahů.' }, // s života navíc
   ],
   panaky: [
-    { id: 'panak',  name: 'další panák',    cap: 2, desc: 'Přidá 1 orbitující panák.' },
-    { id: 'rotace', name: 'rychlejší oběh', cap: 1, desc: 'Panáky obíhají o 20 % rychleji.' },
+    { id: 'panak',  name: 'další panák',    cap: 2, value: 1,   desc: 'Přidá 1 orbitující panák.' },        // panáků navíc
+    { id: 'rotace', name: 'rychlejší oběh', cap: 1, value: 0.2, desc: 'Panáky obíhají o 20 % rychleji.' }, // podíl, o který se zkrátí doba oběhu
   ],
   list: [
-    { id: 'cile', name: 'víc plácanců',      cap: 3, desc: 'Facka zasáhne o 1 cíl víc.' },
-    { id: 'stun', name: 'jistější plácnutí', cap: 1, desc: 'Šance na omráčení +10 %.' },
+    { id: 'cile', name: 'víc plácanců',      cap: 3, value: 1,    desc: 'Facka zasáhne o 1 cíl víc.' }, // cílů navíc
+    { id: 'stun', name: 'jistější plácnutí', cap: 1, value: 0.10, desc: 'Šance na omráčení +10 %.' },   // šance navíc
   ],
 };
 
@@ -265,60 +283,112 @@ PS.POWERUPS = [
 // Strop: base max ~80 px/s × 1.25 ≈ 101 px/s « hrdina 126 px/s (a na hrdinu ve hře
 // žádné zpomalení neexistuje) => hrdina je VŽDY nejrychlejší — neměnit bez rozmyslu!
 PS.ENEMIES = [
-  { id: 'gufrau',    name: 'gufrau',    vis: 'vtipně vypadající hipsteři, vypadají jako ta kapela Gufrau', color: 0x4ecdc4, strength: 1, speedMult: 1.0 },
-  { id: 'kravataci', name: 'kravaťáci', vis: 'postavy v obleku s kravatou',                   color: 0x3b5bdb, strength: 2, speedMult: 0.9 },
-  { id: 'pikari',    name: 'pikaři',    vis: 'ohnuté postavy ošklivě vypadající',             color: 0x7a9e2e, strength: 3, speedMult: 1.25 },
-  { id: 'rodice',    name: 'rodiče',    vis: 'mužská a ženská postava v páru středního věku', color: 0xc98a5a, strength: 4, speedMult: 0.85 },
-  { id: 'policiste', name: 'policisté', vis: 'postavy s policejní čepicí',                    color: 0x2255cc, strength: 5, speedMult: 1.1 },
+  { id: 'gufrau',    name: 'gufrau',    vis: 'vtipně vypadající hipsteři, vypadají jako ta kapela Gufrau', color: 0x4ecdc4, speedMult: 1.0 },
+  { id: 'kravataci', name: 'kravaťáci', vis: 'postavy v obleku s kravatou',                   color: 0x3b5bdb, speedMult: 0.9 },
+  { id: 'pikari',    name: 'pikaři',    vis: 'ohnuté postavy ošklivě vypadající',             color: 0x7a9e2e, speedMult: 1.25 },
+  { id: 'rodice',    name: 'rodiče',    vis: 'mužská a ženská postava v páru středního věku', color: 0xc98a5a, speedMult: 0.85 },
+  { id: 'policiste', name: 'policisté', vis: 'postavy s policejní čepicí',                    color: 0x2255cc, speedMult: 1.1 },
 ];
 
+// Vzhled úrovní: vyšší úroveň nepřítele (i bosse) je větší a jinak tónovaná,
+// ať hráč pozná silnějšího soupeře. Tón se vrací i po bílém záblesku zásahu.
+PS.LEVEL_LOOK = {
+  enemyScalePerLevel: 0.13,                                         // zvětšení za každou úroveň nad první
+  enemyTints: [null, 0xffc9c9, 0xff9e9e, 0xd49eff, 0x9effd2, 0xffe09e], // tón podle úrovně; poslední platí i výš
+  bossScale: 2.1,
+  bossScalePerLevel: 0.25,
+  bossTint: 0xff9e9e,                                               // boss od 2. úrovně
+};
+
 // ---------- Bossové (list „Bossové") ----------
-// Boss síly B se spawne ve chvíli, kdy začne tier (B - 2).
-// Po Schýzovi cyklus pokračuje: Kato lvl 2 (síla 30) atd. (+25 síly za cyklus)
+// Bossové chodí v tomhle pořadí podle časového plánu (bossFirst, bossInterval);
+// n-tý boss má sílu n × bossStrengthStep. Po Schýzovi cyklus pokračuje znovu
+// od Kata o úroveň výš.
+// attack = útok bosse: každých `every` s, když je hrdina blíž než `range`
+// (dmgMult násobí DMG bosse). Ostatní pole jsou specifická pro mechaniku.
 PS.BOSSES = [
-  { id: 'kato',   name: 'Kato',           strength: 5,  vis: 'postava co vypadá jak bezdomovec',        color: 0x8a6d3b,
-    attackName: 'plive zuby',                 mechanic: 'projectiles', mech: 'vějíř vyplivnutých zubů, damage jen při přímém zásahu' },
-  { id: 'rohony', name: 'Rohony',         strength: 10, vis: 'divná postava s tetováním na obličeji',   color: 0xb44cff,
-    attackName: 'vysílá negativní zvukové vlny', mechanic: 'pushwave',  mech: 'trychtýř odhazuje hrdinu, nedává damage' },
-  { id: 'churaq', name: 'Churaq Sputnik', strength: 15, vis: 'inspirováno rapperem Churaq Sputnik',     color: 0xff9100,
-    attackName: 'útok baseballovou holí',     mechanic: 'meleeswing',  mech: 'velký telegrafovaný švih pálkou do oblouku — odhodí hrdinu a dá střední damage' },
-  { id: 'haades', name: 'Haades',         strength: 20, vis: 'inspirováno rapperem Haades',             color: 0x666688,
-    attackName: 'vyvolává Pikaře lvl 2 a 3',  mechanic: 'summoner',    mech: 'sám neútočí, vyvolává další nepřátele' },
-  { id: 'schyza', name: 'Schýza',         strength: 25, vis: 'černá hmota, která není postava',         color: 0x1a1a2e,
-    attackName: 'hypnotizace',                mechanic: 'hypnosis',    mech: 'zmrazí hrdinu na 0,5 s a dá mu menší damage' },
+  { id: 'kato',   name: 'Kato',           vis: 'postava co vypadá jak bezdomovec',        color: 0x8a6d3b,
+    attackName: 'plive zuby',                 mechanic: 'projectiles', mech: 'vějíř vyplivnutých zubů, damage jen při přímém zásahu',
+    // vějíř zubů: teeth + teethPerLevel za každou úroveň bosse nad první; spread = rad mezi zuby
+    attack: { every: 1.9, range: 420, dmgMult: 0.7, teeth: 3, teethPerLevel: 1, spread: 0.25, speed: 195, life: 3 } },
+  { id: 'rohony', name: 'Rohony',         vis: 'divná postava s tetováním na obličeji',   color: 0xb44cff,
+    attackName: 'vysílá negativní zvukové vlny', mechanic: 'pushwave',  mech: 'trychtýř odhazuje hrdinu, nedává damage',
+    // vlna dosáhne na `range`; hrdinu odhodí rychlostí pushSpeed na pushMs
+    attack: { every: 2.4, range: 240, pushSpeed: 450, pushMs: 280 } },
+  { id: 'churaq', name: 'Churaq Sputnik', vis: 'inspirováno rapperem Churaq Sputnik',     color: 0xff9100,
+    attackName: 'útok baseballovou holí',     mechanic: 'meleeswing',  mech: 'velký telegrafovaný švih pálkou do oblouku — odhodí hrdinu a dá střední damage',
+    // po náběhu windupMs švihne do výseče swingRange × swingAngle (celý úhel, °)
+    attack: { every: 3.2, range: 224, dmgMult: 0.7, swingRange: 210, swingAngle: 120, windupMs: 750 } },
+  { id: 'haades', name: 'Haades',         vis: 'inspirováno rapperem Haades',             color: 0x666688,
+    attackName: 'vyvolává Pikaře lvl 2 a 3',  mechanic: 'summoner',    mech: 'sám neútočí, vyvolává další nepřátele',
+    // vyvolá nepřátele typu summonEnemy v úrovních summonLevels (u vyšší úrovně
+    // bosse o tolik úrovní výš) do vzdálenosti summonR; na vzdálenost nehledí
+    attack: { every: 3.2, range: Infinity, summonEnemy: 'pikari', summonLevels: [2, 2, 3], summonR: 50 } },
+  { id: 'schyza', name: 'Schýza',         vis: 'černá hmota, která není postava',         color: 0x1a1a2e,
+    attackName: 'hypnotizace',                mechanic: 'hypnosis',    mech: 'zmrazí hrdinu na 0,5 s a dá mu menší damage',
+    attack: { every: 4.2, range: 330, dmgMult: 0.55, stunMs: 600 } },
 ];
 
 // ---------- Balanc — výchozí rámec ----------
 PS.BALANCE = {
   // baseRegen = velmi slabá základní regenerace HP/s, kterou mají VŠICHNI hrdinové
   // (0,5 = 1 HP za 2 s). Pasivka/upgrade regenerace se přičítá nad tento základ.
-  player: { hp: 100, speed: 126, magnet: 35, baseRegen: 0.5 }, // rychlosti+vzdálenosti globálně ×0,7
+  // hitInvulnMs = krátká nezranitelnost po každém zásahu (dotek davu nebere HP každý snímek);
+  // critMult = násobek kritického zásahu, pokud ho pasivka neurčí jinak
+  player: { hp: 100, speed: 126, magnet: 35, baseRegen: 0.5, hitInvulnMs: 400, critMult: 2 }, // rychlosti+vzdálenosti globálně ×0,7
 
-  // Nepřítel síly s. HP zvednuto (9×): ani síla 1 neumírá na jeden zásah
-  // slabých útoků → early game vyžaduje snahu, ne jen sběr XP.
+  // Hitboxy těl (px) — hrdina, běžný nepřítel, boss
+  bodies: { player: { w: 30, h: 40 }, enemy: { w: 28, h: 38 }, boss: { w: 40, h: 50 } },
+
+  // Sbírání: gem se sebere blíž než gemR; v dosahu magnetu letí k hrdinovi
+  // rychlostí pullSpeed, po klíči-magnetu rychlostí magnetKeyPullSpeed (gemy
+  // i klíčky). Runda panclů se sebere blíž než rundaR.
+  pickup: { gemR: 26, pullSpeed: 240, magnetKeyPullSpeed: 380, rundaR: 38 },
+
+  // Útoky mířící na nejbližšího hledají cíl do aimRange; dál míří kam je hrdina otočený
+  aimRange: 560,
+
+  // Prostorové dotazy útoků počítají s tělem nepřítele: k poloměru kruhu
+  // a polovině šířky paprsku se přičte `radius`, k dosahu kužele a paprsku `reach`.
+  enemyHitPad: { radius: 14, reach: 16 },
+
+  // Odhoz síly s (pole `knockback` útoku, 1–4): rychlost speed + s × speedPerStrength,
+  // doba durMs + s × durMsPerStrength. Odolnost roste s ÚROVNÍ nepřítele
+  // (účinek 1 / (1 + resistPerLevel × (úroveň − 1))) → od 2. úrovně nepřátel se dav
+  // protlačí přes jakýkoli odhozový perimetr (anti-AFK pojistka, žádná builda
+  // nesmí umožnit stát na místě donekonečna). Bossové mají účinek jen bossResist.
+  knockback: { speed: 84, speedPerStrength: 56, durMs: 90, durMsPerStrength: 40, resistPerLevel: 0.55, bossResist: 0.25 },
+
+  // DoT (blití) tiká po dotTick s; zóna bez vlastního tiku tiká po zoneTick s
+  // a její zpomalení drží zoneSlowDur s po každém tiku (kdo vyjde, zpomalení brzy pustí)
+  dotTick: 0.25,
+  zoneTick: 0.4,
+  zoneSlowDur: 0.45,
+
+  // Nepřítel síly s. Ani síla 1 neumírá na jeden zásah slabých útoků → early
+  // game vyžaduje snahu, ne jen sběr XP.
   enemyHp:   (s) => Math.round(9 * Math.pow(s, 1.3)),
-  // DMG: do síly 6 jako dřív (early OK dle testerů), pak VÝRAZNĚ pomalejší
-  // růst (+0,55/síla místo +1,5) — late game smrt přichází z TLAKU davu,
-  // ne z toho, že 3 doteky zabijí (s20: 20 dmg místo 33; s30: 25 místo 48).
+  // DMG roste do síly 6 rychle, pak VÝRAZNĚ pomaleji — late game smrt přichází
+  // z TLAKU davu, ne z toho, že pár doteků zabije.
   enemyDmg:  (s) => Math.round(3 + 1.5 * Math.min(s, 6) + 0.55 * Math.max(0, s - 6)),
   enemySpeed:(s) => (55 + Math.min(60, s * 4)) * 0.7, // base ×0,7; násobí se speedMult typu (spawner)
 
   // Boss síly B — bossové mají být VÝZVA, ne heal pauza (zpětná vazba testerů)
   bossHp:  (B) => 150 * B,
   bossDmg: (B) => Math.round(10 + 2.6 * B),
+  bossSpeed: (level) => 42 + 3 * (level - 1), // px/s jako player.speed (už po tempu ×0,7) — hluboko pod hrdinou
+  bossContactDmgMult: 0.7, // dotek bosse bolí míň — jeho síla je v telegrafovaných útocích
+  // Boss se objeví bossArriveDelayMs po uzavření ringu, náhodně uvnitř ringu
+  // (minR–maxR jako podíl poloměru) a aspoň minPlayerDist od hrdiny (nejvýš `tries` pokusů)
+  bossArriveDelayMs: 2000,
+  bossSpawn: { minR: 0.25, maxR: 0.70, minPlayerDist: 150, tries: 8 },
+  bossGems: { perRing: 8, radii: [45, 80] }, // poražený boss rozsype gemy do dvou kruhů
 
-  // Aréna se během souboje POMALU stahuje (časový tlak — fight nejde
-  // beztrestně natahovat a healovat se): po `arenaShrinkDelay` s od začátku
-  // se poloměr lineárně zmenší z `arenaRadius` na `arenaMinRadius` během
-  // `arenaShrinkDur` s, pak drží.
-  arenaMinRadius: 260,
-  arenaShrinkDelay: 10,
-  arenaShrinkDur: 45,
-
-  // Boss schedule — n-tý boss má sílu 5n (zachová cyklus skinů a škálování).
-  // Dřív vázáno na tier (boss à ~7 min od ~2:50); teď samostatný časový plán.
+  // Plán bossů: první v bossFirst, další à bossInterval (čas runu bez soubojů).
+  // n-tý boss má sílu n × bossStrengthStep (drží cyklus skinů i škálování).
   bossFirst:    150, // s — první boss (~2:30)
   bossInterval: 270, // s — rozestup mezi bossy (~4:30)
+  bossStrengthStep: 5,
 
   // Časová osa obtížnosti: nový tier každých ~80 s — plynulý růst síly
   // nepřátel bez zlomů.
@@ -338,10 +408,29 @@ PS.BALANCE = {
   // je nakonec nevyhnutelná (žádné nesmrtelné kombo). Ladí se v
   // tools/spawn-curve.js (čte tyhle konstanty přímo).
   spawnRate: (t) => { const m = t / 60; return 1.05 + 0.22 * m + 0.012 * m * m; },
-  surge: { period: 50, dur: 7, mult: 2.4 },                          // vlnka ~à 50 s, ×2,4 na 7 s
-  horde: { period: 160, size: (tier) => 14 + Math.round(tier * 2.8) }, // horda ~à 2,7 min
+  spawnBacklogMax: 4, // strop nastřádaného proudu — po plném stropu nepřátel nenaskáčou naráz
+  // Vlnka ~à 50 s, ×2,4 na 7 s; horda ~à 2,7 min. První přijde po `firstAt` × period,
+  // další po `gap` × period (náhodně v rozsahu min–max).
+  surge: { period: 50, dur: 7, mult: 2.4, firstAt: { min: 0.5, max: 0.9 }, gap: { min: 0.8, max: 1.3 } },
+  horde: {
+    period: 160, size: (tier) => 14 + Math.round(tier * 2.8),
+    firstAt: { min: 0.8, max: 1.2 }, gap: { min: 0.85, max: 1.2 },
+    mix: [0.50, 0.30],             // podíl síly tier a tier − 1 (zbytek tier − 2) — horda je o něco slabší
+    dist: { min: 470, max: 660 },  // vzdálenost od hrdiny
+    arc: 1.4,                      // rad — šířka oblouku, ze kterého horda přijde
+  },
+  // Stálý proud: síla podle `trickleMix` (podíl tier a tier − 1, zbytek tier − 2),
+  // na prstenci trickleRing kolem hrdiny, přednostně ve směru jeho pohybu (spawnBias:
+  // s pravděpodobností `chance` v oblouku `arc` kolem směru, jen když jde rychleji
+  // než minSpeed) → před davem nejde utíkat donekonečna.
+  trickleMix: [0.60, 0.25],
+  trickleRing: { min: 490, max: 595 },
+  spawnBias: { chance: 0.65, arc: Math.PI * 1.2, minSpeed: 10 },
+  // Nepřátelé dál než farDist se každých everyMs přesunou zpět na prstenec `ring`
+  recycle: { everyMs: 3000, farDist: 1050, ring: { min: 525, max: 595 } },
 
   // Level-up volby
+  levelUpChoices: 3,      // karet v nabídce (LevelUpScene je vybírá klávesami 1–3)
   maxWeapons: 6,          // max útoků na hrdinu (jako VS)
   weaponMaxLevel: 8,      // max level útoku
   weaponDmgPerLevel: 0.25,// +25 % DMG za level útoku
@@ -353,25 +442,48 @@ PS.BALANCE = {
   // ostatní volby (nový útok, pasivka) mají váhu 1.
   weaponUpWeight: (lvl) => Math.max(1.6, 7 - (lvl - 2) * 0.5),
 
-  // Mapa a výkon — velká mapa, ať hrdina prakticky nedojde na okraj (5× původní
-  // 8000). Hustota nepřátel se NEMĚNÍ: spawn je relativní k hrdinovi (viz
-  // Spawner.ringPosition / recycleFar), ne k velikosti mapy. Podlaha se dláždí
-  // nekonečně (tileSprite se scrollFactor 0), takže velikost neovlivní výkon.
+  // Mapa a výkon — velká mapa, ať hrdina prakticky nedojde na okraj. Hustota
+  // nepřátel na velikosti mapy nezávisí: spawn je relativní k hrdinovi (viz
+  // Spawner.ringPosition / recycleFar). Podlaha se dláždí nekonečně
+  // (tileSprite se scrollFactor 0), takže velikost neovlivní výkon.
   mapSize: 40000,
   maxEnemies: 300,
+  // Co vznikne u okraje mapy, drží od něj aspoň tolik px (nepřátelé, klíčky, Runda)
+  mapEdgeMargin: { enemy: 30, powerup: 40, runda: 60 },
+  // Stropy poolů objektů. Gem, na který nezbude místo, přičte XP k dalšímu;
+  // plovoucí číslo poškození se při plném poolu nezobrazí.
+  pools: { enemies: 400, gems: 600, projectiles: 120, enemyProjectiles: 80, powerups: 20, damageTexts: 48 },
+  mobileZoom: 1.2, // mobil: mírné přiblížení kamery → větší postavy, o něco užší výhled
 
-  // Boss aréna: při příchodu bosse utvoří běžní nepřátelé neprostupný ring
+  // Boss aréna: při příchodu bosse utvoří běžní nepřátelé neprostupný ring.
+  // Během souboje se POMALU stahuje (časový tlak — souboj nejde beztrestně
+  // natahovat a léčit se): po `arenaShrinkDelay` s od začátku se poloměr
+  // lineárně zmenší z `arenaRadius` na `arenaMinRadius` během `arenaShrinkDur` s.
   arenaRadius: 450,   // poloměr ringu kolem hrdiny
+  arenaMinRadius: 260,
+  arenaShrinkDelay: 10,
+  arenaShrinkDur: 45,
   arenaSlotGap: 46,   // rozestup nepřátel ve zdi (sprite-based, neškáluje se) → ~61 slotů
+  arenaMapMargin: 80, // střed arény drží tak daleko od okraje mapy, ať se ring vejde celý
+  // Formování ringu: arenaFormMs od příchodu bosse se zeď řadí sprintem (rychlost
+  // aspoň min, jinak mult × vlastní rychlost), pak aspoň arenaWallSpeedMin.
+  // Neporušuje „hrdina nejrychlejší" — zeď nepronásleduje, jen se řadí.
+  arenaFormMs: 11000,
+  arenaFormSpeed: { min: 170, mult: 1.6 },
+  arenaWallSpeedMin: 90,
+  arenaFillDist: { min: 100, max: 210 }, // prázdné sloty dospawnuje tak daleko za ringem
 
-  // Powerupy: vzácné, ~1 spawn za 60–90 s
+  // Powerupy: vzácné, ~1 spawn za 60–90 s, ve vzdálenosti powerupSpawnMin–Max od hrdiny
   powerupIntervalMin: 60,
   powerupIntervalMax: 90,
+  powerupSpawnMin: 270,
+  powerupSpawnMax: 455,
 
   // Runda panclů — vzácný „treasure" (VS styl): průměrně 1 za ~5 minut.
   // Zůstává na mapě, dokud ji hrdina nesebere (max 1 zároveň); HUD šipka vede k ní.
   rundaIntervalMin: 240,             // s
   rundaIntervalMax: 360,             // s
+  rundaRetryMs: 25000,               // padne-li spawn do boss fightu nebo na nesebranou Rundu, zkusí se znovu za tolik
   // Spawn vzdálenost od HRDINY (NE od mapy) — drží se relativně k němu, takže se
   // ani na velké mapě nikdy neobjeví přes půl mapy. ~obrazovku daleko: pár sekund
   // cesty, HUD šipka k ní vede.

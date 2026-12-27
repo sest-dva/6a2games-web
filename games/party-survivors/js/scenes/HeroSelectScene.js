@@ -1,13 +1,14 @@
 // ============================================================
-// HeroSelectScene — výběr z 9 hrdinů (mřížka 3×3 + detail panel)
+// HeroSelectScene — výběr hrdiny (mřížka po třech + detail panel)
 // Tok: hover/šipky = NÁHLED detailu · klik na hrdinu = ZAMKNE výběr ·
-// teprve pole „CHCI HRÁT ZA …" výběr potvrdí a spustí hru. Vpravo „ZPĚT".
-// Detail zobrazuje doslovné texty ze sloupců Intro 1./2. řádek.
+// teprve pole „CHCI HRÁT ZA …" (vpravo dole) výběr potvrdí a spustí hru;
+// vlevo dole „ZPĚT". Detail zobrazuje texty hrdiny intro1 / intro2 z data.js.
 // ============================================================
 window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
   constructor() { super('HeroSelect'); }
 
-  // 4. pád (koho/co) — přesný spelling dle zadání, zobrazí se v poli „CHCI HRÁT ZA"
+  // ACC = jména hrdinů ve 4. pádě (koho/co) v přesném znění od autora; ukazuje
+  // je pole „CHCI HRÁT ZA". Kopii drží i tools/build-wording.js (tabulka textů).
   static ACC = {
     rashid: 'Rashida', poskok: 'Poskoka', dong: 'Dona G', kaar: 'Kaara',
     fjodor: 'Fjodora Keta', extreme: 'eXtrema', fadadevada: 'fadudevadu',
@@ -21,10 +22,10 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
 
     PS.UI.title(this, W / 2, 50, 'VYBER SI HRDINU', 30, PS.COLORS.pink);
 
-    // ---------- mřížka 3×3 ----------
+    // ---------- mřížka hrdinů po COLS ve řadě ----------
     const COLS = 3;
     const cardW = 270, cardH = 118, gap = 16;
-    const gridW = COLS * cardW + (COLS - 1) * gap;          // 842
+    const gridW = COLS * cardW + (COLS - 1) * gap;
     const gridX0 = (W - gridW) / 2;                          // levý okraj mřížky
     const gridX1 = gridX0 + gridW;                           // pravý okraj mřížky
     const startX = gridX0 + cardW / 2;
@@ -48,23 +49,24 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
       container.add([bg, portrait, name, check]);
 
       bg.setInteractive({ useHandCursor: true });
-      bg.on('pointerover', () => this.select(i));
-      bg.on('pointerdown', () => { this.select(i); this.lock(i); });
+      bg.on('pointerover', () => this.preview(i));
+      bg.on('pointerdown', () => { this.preview(i); this.lock(i); });
 
       return { hero, container, bg, portrait, name, check };
     });
 
-    // ---------- spodní řada: [CHCI HRÁT ZA] · [detail] · [ZPĚT] ----------
-    const Hpanel = 150;
-    const row2Bottom = startY + 2 * rowStep + cardH / 2;
-    const bottomY = row2Bottom + gap + Hpanel / 2;
-    const M = 18;                                            // okraj obrazovky pro boční pole
-    const sideW = (gridX0 - gap) - M;                       // šířka bočních polí (symetrická)
-    const backX = M + sideW / 2;                            // ZPĚT vlevo
-    const confirmX = gridX1 + gap + sideW / 2;              // CHCI HRÁT ZA vpravo
+    // ---------- spodní řada: [ZPĚT] · [detail] · [CHCI HRÁT ZA] ----------
+    const panelH = 150;
+    const rows = Math.ceil(PS.HEROES.length / COLS);
+    const gridBottom = startY + (rows - 1) * rowStep + cardH / 2;
+    const bottomY = gridBottom + gap + panelH / 2;
+    const screenMargin = 18;                                 // okraj obrazovky pro boční pole
+    const sideW = (gridX0 - gap) - screenMargin;             // šířka bočních polí (symetrická)
+    const backX = screenMargin + sideW / 2;                  // ZPĚT vlevo
+    const confirmX = gridX1 + gap + sideW / 2;               // CHCI HRÁT ZA vpravo
 
     // detail panel (uprostřed, na šířku mřížky)
-    this.add.rectangle(W / 2, bottomY, gridW, Hpanel, PS.COLORS.cyan, 0.04)
+    this.add.rectangle(W / 2, bottomY, gridW, panelH, PS.COLORS.cyan, 0.04)
       .setStrokeStyle(2, PS.COLORS.cyan, 0.5);
     this.detailName = PS.UI.text(this, W / 2, bottomY - 50, '', 22, '#ffffff');
     this.detailIntro1 = this.add.text(W / 2, bottomY - 12, '', {
@@ -76,30 +78,31 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
       align: 'center', wordWrap: { width: gridW - 44 },
     }).setOrigin(0.5);
 
-    // pole „CHCI HRÁT ZA …" (vlevo) — zelené, klikací jen když je hrdina zamčený
-    const cPanel = this.add.container(confirmX, bottomY);
-    this.confirmBg = this.add.rectangle(0, 0, sideW, Hpanel, PS.COLORS.green, 0.04)
+    // pole „CHCI HRÁT ZA …" (vpravo) — zelené, klikací jen když je hrdina zamčený;
+    // barvy textů nastavuje confirmHover()
+    const confirmPanel = this.add.container(confirmX, bottomY);
+    this.confirmBg = this.add.rectangle(0, 0, sideW, panelH, PS.COLORS.green, 0.04)
       .setStrokeStyle(3, PS.COLORS.green, 0.25);
-    this.confirmL1 = this.add.text(0, -22, 'CHCI HRÁT ZA', {
-      fontFamily: PS.UI.FONT, fontStyle: PS.UI.W_BOLD, fontSize: '17px', color: '#5f7a5f',
+    this.confirmLabel = this.add.text(0, -22, 'CHCI HRÁT ZA', {
+      fontFamily: PS.UI.FONT, fontStyle: PS.UI.W_BOLD, fontSize: '17px',
     }).setOrigin(0.5);
-    this.confirmL2 = this.add.text(0, 16, '', {
-      fontFamily: PS.UI.FONT, fontStyle: PS.UI.W_BOLD, fontSize: '20px', color: '#7a7a92',
+    this.confirmHeroName = this.add.text(0, 16, '', {
+      fontFamily: PS.UI.FONT, fontStyle: PS.UI.W_BOLD, fontSize: '20px',
     }).setOrigin(0.5);
-    cPanel.add([this.confirmBg, this.confirmL1, this.confirmL2]);
+    confirmPanel.add([this.confirmBg, this.confirmLabel, this.confirmHeroName]);
     this.confirmBg.on('pointerover', () => { if (this.confirmEnabled) { PS.Audio.ui(); this.confirmHover(true); } });
     this.confirmBg.on('pointerout', () => this.confirmHover(false));
     this.confirmBg.on('pointerdown', () => this.startGame());
 
-    // pole „ZPĚT" (vpravo) — červené (stejně jako VZDÁVÁM v pauze)
-    const bPanel = this.add.container(backX, bottomY);
-    this.backBg = this.add.rectangle(0, 0, sideW, Hpanel, PS.COLORS.red, 0.05)
+    // pole „ZPĚT" (vlevo) — červené (stejně jako VZDÁVÁM v pauze)
+    const backPanel = this.add.container(backX, bottomY);
+    this.backBg = this.add.rectangle(0, 0, sideW, panelH, PS.COLORS.red, 0.05)
       .setStrokeStyle(3, PS.COLORS.red, 0.9);
     this.backTxt = this.add.text(0, 0, 'ZPĚT', {
       fontFamily: PS.UI.FONT, fontStyle: PS.UI.W_BOLD, fontSize: '24px', color: PS.UI.hex(PS.COLORS.red),
     }).setOrigin(0.5);
     this.backTxt.setShadow(0, 0, PS.UI.hex(PS.COLORS.red), 8, true, true);
-    bPanel.add([this.backBg, this.backTxt]);
+    backPanel.add([this.backBg, this.backTxt]);
     this.backBg.setInteractive({ useHandCursor: true });
     this.backBg.on('pointerover', () => { PS.Audio.ui(); this.backHover(true); });
     this.backBg.on('pointerout', () => this.backHover(false));
@@ -109,7 +112,7 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
     this.previewIndex = 0;     // co je v náhledu (hover/šipky)
     this.lockedIndex = null;   // co je zamčené (klik) → smí potvrdit
     this.confirmEnabled = false;
-    this.select(0);
+    this.preview(0);
     this.updateConfirm();
 
     this.input.keyboard.on('keydown-LEFT', () => this.move(-1));
@@ -126,7 +129,7 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
 
   move(delta) {
     const n = this.cards.length;
-    this.select(((this.previewIndex + delta) % n + n) % n);
+    this.preview(((this.previewIndex + delta) % n + n) % n);
   }
 
   // ENTER/SPACE: nejdřív zamkne náhled, podruhé (už zamčené) spustí hru
@@ -136,7 +139,7 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
   }
 
   // náhled detailu — NEzamyká, jen ukáže schopnost/útok
-  select(i) {
+  preview(i) {
     if (this.previewIndex !== i) PS.Audio.ui();
     this.previewIndex = i;
     this.refreshCards();
@@ -156,18 +159,23 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
 
   refreshCards() {
     this.cards.forEach((card, j) => {
-      const isPrev = j === this.previewIndex;
-      const isLock = j === this.lockedIndex;
-      let stroke, sw, fillA, scale, depth;
-      if (isLock) { stroke = PS.COLORS.green; sw = 4; fillA = 0.22; scale = isPrev ? 1.06 : 1.04; depth = 2; }
-      else if (isPrev) { stroke = card.hero.color; sw = 3; fillA = 0.16; scale = 1.05; depth = 1; }
-      else { stroke = PS.COLORS.cyan; sw = 2; fillA = 0.04; scale = 1; depth = 0; }
-      card.bg.setFillStyle(card.hero.color, fillA);
-      card.bg.setStrokeStyle(sw, stroke, (isLock || isPrev) ? 1 : 0.3);
-      card.name.setColor(isLock ? PS.UI.hex(PS.COLORS.green)
-        : isPrev ? PS.UI.hex(card.hero.color) : '#cfcfe0');
+      const isPreviewed = j === this.previewIndex;
+      const isLocked = j === this.lockedIndex;
+      // zamčený = zelený a navrchu, v náhledu = barva hrdiny, ostatní = tlumené
+      let stroke, strokeW, fillAlpha, scale, depth;
+      if (isLocked) {
+        stroke = PS.COLORS.green; strokeW = 4; fillAlpha = 0.22; scale = isPreviewed ? 1.06 : 1.04; depth = 2;
+      } else if (isPreviewed) {
+        stroke = card.hero.color; strokeW = 3; fillAlpha = 0.16; scale = 1.05; depth = 1;
+      } else {
+        stroke = PS.COLORS.cyan; strokeW = 2; fillAlpha = 0.04; scale = 1; depth = 0;
+      }
+      card.bg.setFillStyle(card.hero.color, fillAlpha);
+      card.bg.setStrokeStyle(strokeW, stroke, (isLocked || isPreviewed) ? 1 : 0.3);
+      card.name.setColor(isLocked ? PS.UI.hex(PS.COLORS.green)
+        : isPreviewed ? PS.UI.hex(card.hero.color) : '#cfcfe0');
       card.container.setScale(scale).setDepth(depth);
-      card.check.setVisible(isLock);
+      card.check.setVisible(isLocked);
     });
   }
 
@@ -177,30 +185,31 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
     this.confirmEnabled = locked;
     if (locked) {
       const hero = this.cards[this.lockedIndex].hero;
-      this.confirmL2.setText(HeroSelectScene.ACC[hero.id] || hero.name);
+      this.confirmHeroName.setText(HeroSelectScene.ACC[hero.id] || hero.name);
       this.confirmBg.setStrokeStyle(3, PS.COLORS.green, 0.9);
       this.confirmBg.setInteractive({ useHandCursor: true });
     } else {
-      this.confirmL2.setText('klikni na hrdinu');
+      this.confirmHeroName.setText('klikni na hrdinu');
       this.confirmBg.setStrokeStyle(3, PS.COLORS.green, 0.25);
       this.confirmBg.disableInteractive();
     }
     this.confirmHover(false);
   }
 
+  // vzhled pole „CHCI HRÁT ZA": najeté (plná výplň) / aktivní / neaktivní (zašedlé)
   confirmHover(on) {
     if (on && this.confirmEnabled) {
       this.confirmBg.setFillStyle(PS.COLORS.green, 1);
-      this.confirmL1.setColor(PS.UI.hex(PS.COLORS.dark));
-      this.confirmL2.setColor(PS.UI.hex(PS.COLORS.dark));
+      this.confirmLabel.setColor(PS.UI.hex(PS.COLORS.dark));
+      this.confirmHeroName.setColor(PS.UI.hex(PS.COLORS.dark));
     } else if (this.confirmEnabled) {
       this.confirmBg.setFillStyle(PS.COLORS.green, 0.06);
-      this.confirmL1.setColor(PS.UI.hex(PS.COLORS.green));
-      this.confirmL2.setColor('#ffffff');
+      this.confirmLabel.setColor(PS.UI.hex(PS.COLORS.green));
+      this.confirmHeroName.setColor('#ffffff');
     } else {
       this.confirmBg.setFillStyle(PS.COLORS.green, 0.04);
-      this.confirmL1.setColor('#5f7a5f');
-      this.confirmL2.setColor('#7a7a92');
+      this.confirmLabel.setColor('#5f7a5f');
+      this.confirmHeroName.setColor('#7a7a92');
     }
   }
 
@@ -219,11 +228,7 @@ window.HeroSelectScene = class HeroSelectScene extends Phaser.Scene {
     const hero = this.cards[this.lockedIndex].hero;
     PS.Audio.powerup();
     this.registry.set('heroId', hero.id);
-    if (this.scene.manager.getScene('Game')) {
-      this.scene.start('Game', { heroId: hero.id });
-    } else {
-      PS.UI.toast(this, 'SAMOTNÁ HRA PŘIJDE V DALŠÍ FÁZI');
-    }
+    this.scene.start('Game', { heroId: hero.id });
   }
 
   goBack() {

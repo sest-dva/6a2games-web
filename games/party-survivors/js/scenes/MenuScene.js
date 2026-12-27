@@ -1,5 +1,6 @@
 // ============================================================
-// MenuScene — hlavní menu: START / VYSVĚTLIVKY / NASTAVENÍ
+// MenuScene — hlavní menu: START / VYSVĚTLIVKY / NASTAVENÍ / LEADERBOARD
+// + HTML odkaz „« ZPĚT" na rozcestník webu
 // ============================================================
 window.MenuScene = class MenuScene extends Phaser.Scene {
   constructor() { super('Menu'); }
@@ -10,29 +11,7 @@ window.MenuScene = class MenuScene extends Phaser.Scene {
     // mobil: menu na FIT (obnovit z herního ENVELOPu) — vše viditelné, libovolná orientace
     if (PS.isTouch) PS.applyScaleMode(this, Phaser.Scale.FIT);
 
-    // HTML šipka „« ZPĚT" (partysurvivors.html) — jen v hlavním menu,
-    // jinde by překážela (ve hře je v levém horním rohu HP bar)
-    const back = document.getElementById('back-home');
-    if (back) {
-      back.style.display = 'block';
-      this.events.once('shutdown', () => { back.style.display = 'none'; });
-      // Návrat na rozcestník: přišli-li jsme z menu webu (rozcestník při odchodu do
-      // hry uloží značku do sessionStorage), vrať se HISTORIÍ → rozcestník se obnoví
-      // z bfcache a jeho ambient zvuk zase naběhne sám. (Čerstvé načtení by kvůli
-      // autoplay pravidlu hrálo až po gestu.) Jinak nech proběhnout výchozí odkaz.
-      if (!back.dataset.hubWired) {
-        back.dataset.hubWired = '1';
-        back.addEventListener('click', (e) => {
-          try {
-            if (sessionStorage.getItem('from-hub') === '1' && history.length > 1) {
-              sessionStorage.removeItem('from-hub');
-              e.preventDefault();
-              history.back();
-            }
-          } catch (err) { /* nech proběhnout výchozí odkaz */ }
-        });
-      }
-    }
+    this.showBackHomeLink();
 
     // Pozadí — tmavá klubová atmosféra (sjednoceno s vizuálem hry)
     PS.UI.clubBackdrop(this);
@@ -52,7 +31,7 @@ window.MenuScene = class MenuScene extends Phaser.Scene {
     // Položky menu
     const labels = ['START', 'VYSVĚTLIVKY', 'NASTAVENÍ', 'LEADERBOARD'];
     const actions = [
-      () => this.startGame(),
+      () => this.scene.start('Name'), // START: zadání herního jména → výběr hrdiny → hra
       () => this.scene.start('Help'),
       // Phaser při startu bez dat použije data z posledního spuštění — po otevření z pauzy
       // by zůstalo fromPause: true a ZPĚT by jen zavřel překryv a nechal prázdnou obrazovku.
@@ -80,10 +59,31 @@ window.MenuScene = class MenuScene extends Phaser.Scene {
     // Nápověda dole
     PS.UI.text(this, W / 2, H - 28, 'VÝBĚR: ŠIPKY NEBO MYŠ   ·   POTVRZENÍ: ENTER   ·   M: ZVUK', 10, '#8888aa');
     this.input.keyboard.on('keydown', (e) => {
-      if (e.code === 'KeyM' && !e.repeat) {
-        PS.Audio.setMuted(!PS.Audio.muted);
-        PS.UI.toast(this, PS.Audio.muted ? 'ZVUK: VYPNUTO' : 'ZVUK: ZAPNUTO');
-      }
+      if (e.code === 'KeyM' && !e.repeat) PS.UI.toggleMute(this);
+    });
+  }
+
+  // HTML šipka „« ZPĚT" (partysurvivors.html) — jen v hlavním menu,
+  // jinde by překážela (ve hře je v levém horním rohu HP bar)
+  showBackHomeLink() {
+    const back = document.getElementById('back-home');
+    if (!back) return;
+    back.style.display = 'block';
+    this.events.once('shutdown', () => { back.style.display = 'none'; });
+    // Návrat na rozcestník: přišli-li jsme z menu webu (rozcestník při odchodu do
+    // hry uloží značku do sessionStorage), vrať se HISTORIÍ → rozcestník se obnoví
+    // z bfcache a jeho ambient zvuk zase naběhne sám. (Čerstvé načtení by kvůli
+    // autoplay pravidlu hrálo až po gestu.) Jinak nech proběhnout výchozí odkaz.
+    if (back.dataset.hubWired) return; // posluchač stačí jeden na celou stránku
+    back.dataset.hubWired = '1';
+    back.addEventListener('click', (e) => {
+      try {
+        if (sessionStorage.getItem('from-hub') === '1' && history.length > 1) {
+          sessionStorage.removeItem('from-hub');
+          e.preventDefault();
+          history.back();
+        }
+      } catch (err) { /* nech proběhnout výchozí odkaz */ }
     });
   }
 
@@ -99,10 +99,6 @@ window.MenuScene = class MenuScene extends Phaser.Scene {
 
   confirm() {
     this.actions[this.selectedIndex]();
-  }
-
-  startGame() {
-    this.scene.start('Name'); // zadání herního jména → výběr hrdiny
   }
 };
 PS.scenes.push(window.MenuScene);

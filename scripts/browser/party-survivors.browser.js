@@ -48,7 +48,9 @@ const waitForSceneClosed = (page, key) => page.waitForFunction(
 
 const isSceneActive = (page, key) => page.evaluate(sceneKey => window.__psGame.scene.isActive(sceneKey), key);
 
-async function waitForNextFrame(page) {
+// Počká, až hra odbaví celý snímek po tom, co se něco stalo. Běžící snímek mohl začít
+// ještě předtím, proto se čeká, až proběhnou dva.
+async function waitTwoFrames(page) {
   const frame = await page.evaluate(() => window.__psGame.loop.frame);
   await page.waitForFunction(before => window.__psGame.loop.frame > before + 1, frame);
 }
@@ -57,9 +59,9 @@ async function waitForNextFrame(page) {
 // snímku Phaser projde opakovaně a na zatíženém počítači by se stisk zdvojil.
 async function pressKey(page, key) {
   await page.keyboard.down(key);
-  await waitForNextFrame(page);
+  await waitTwoFrames(page);
   await page.keyboard.up(key);
-  await waitForNextFrame(page);
+  await waitTwoFrames(page);
 }
 
 // Rovnou do hry; cestu přes menu hlídá první test, ostatní ji kvůli času přeskakují.
@@ -81,7 +83,7 @@ const readGame = page => page.evaluate(() => {
   const perkLevels = game.weapons.flatMap(weapon => (PS.WEAPON_PERKS[weapon.id] || []).map(perk => weapon.perk(perk.id)));
   const passiveLevels = Object.values(game.passiveLevels);
   return {
-    time: game.elapsed,
+    time: game.survivalTime,
     level: game.level,
     // každá volba z nabídky zvedne právě jedno z těchhle čísel
     upgrades: sum(weaponLevels) + sum(perkLevels) + sum(passiveLevels),
@@ -95,23 +97,23 @@ async function assertGameTimeStopped(page) {
 }
 
 const waitForGameTimeAfter = (page, time) => page.waitForFunction(
-  before => window.__psGame.scene.getScene('Game').elapsed > before, time);
+  before => window.__psGame.scene.getScene('Game').survivalTime > before, time);
 
 // Položí hráči pod nohy XP na zadaný počet levelů nebo Rundu panclů; sebere je v příštím snímku.
 // Obojí naráz = v jednom snímku.
 async function giveToPlayer(page, { levels = 0, runda = false }) {
-  await page.evaluate(({ levelCount, giveRunda }) => {
+  await page.evaluate(gift => {
     const game = window.__psGame.scene.getScene('Game');
-    if (giveRunda) {
+    if (gift.runda) {
       game.spawnRunda();
       Object.assign(game.runda, { x: game.player.x, y: game.player.y });
     }
-    if (levelCount === 0) return;
+    if (gift.levels === 0) return;
     let xpNeeded = game.xpNext;
-    for (let i = 1; i < levelCount; i++) xpNeeded += PS.BALANCE.xpForLevel(game.level + i);
+    for (let i = 1; i < gift.levels; i++) xpNeeded += PS.BALANCE.xpForLevel(game.level + i);
     // sebrání XP násobí bonusem hrdiny, proto se dělí; zaokrouhlení nahoru, ať level nechybí o drobek
     game.dropGem(game.player.x, game.player.y, Math.ceil(xpNeeded / game.stats.xpMult));
-  }, { levelCount: levels, giveRunda: runda });
+  }, { levels, runda });
 }
 const giveLevel = page => giveToPlayer(page, { levels: 1 });
 
@@ -143,7 +145,7 @@ async function callTwiceInOneFrame(page, sceneKey, method, firstArg, secondArg) 
     const scene = window.__psGame.scene.getScene(key);
     args.forEach(arg => scene[name](arg));
   }, { key: sceneKey, name: method, args: [firstArg, secondArg] });
-  await waitForNextFrame(page);
+  await waitTwoFrames(page);
 }
 
 // Čeká skutečný čas na podmínku v testu (ne ve stránce), nejdéle timeoutMs.
@@ -387,9 +389,9 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     await waitForScene(page, 'LevelUp');
 
     await page.keyboard.down('1');
-    await waitForNextFrame(page);
+    await waitTwoFrames(page);
     await page.keyboard.down('1'); // opakování držené klávesy
-    await waitForNextFrame(page);
+    await waitTwoFrames(page);
     await page.keyboard.up('1');
 
     assert.equal((await readGame(page)).upgrades, before.upgrades + 1);
@@ -403,7 +405,7 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     await page.keyboard.down('Enter');
     await waitForScene(page, 'Leaderboard');
     await page.keyboard.down('Enter'); // opakování držené klávesy
-    await waitForNextFrame(page);
+    await waitTwoFrames(page);
     await page.keyboard.up('Enter');
 
     assert.equal(await isSceneActive(page, 'Leaderboard'), true);
@@ -420,7 +422,7 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     await pressKey(page, 'l');
 
     await waitForGameTimeAfter(page, time);
-    assert.equal(await page.evaluate(() => window.__psGame.scene.getScene('Game').bind.pause), 'KeyL');
+    assert.equal(await page.evaluate(() => window.__psGame.scene.getScene('Game').keyBinds.pause), 'KeyL');
   });
 
   browserTest('nastavení otevřené z pauzy a potom z hlavního menu vrátí tlačítko zpět do menu', ON_PC, async page => {
@@ -461,7 +463,7 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     await page.waitForFunction(() => window.__psGame.scene.getScene('Leaderboard').children.list.some(o => o.text === 'PEPA'));
     // počkat i na první, opožděnou odpověď (patří obrazovce, ze které se odešlo)
     await waitUntil(() => answers === 2, 4 * SLOW_ANSWER_MS, 'Žebříček nedostal obě odpovědi.');
-    await waitForNextFrame(page);
+    await waitTwoFrames(page);
 
     const shownNames = await page.evaluate(
       () => window.__psGame.scene.getScene('Leaderboard').children.list.filter(o => o.text === 'PEPA').length);
@@ -476,7 +478,7 @@ describe('Party Survivors', { concurrency: 2 }, () => {
       const game = window.__psGame.scene.getScene('Game');
       game.invulnUntil = 0;
       game.hitPlayer(game.hp * 100);
-      return game.elapsed;
+      return game.survivalTime;
     });
     await waitForScene(page, 'GameOver');
     const record = await page.evaluate(() => JSON.parse(window.localStorage.getItem(PS.STORAGE.record)));

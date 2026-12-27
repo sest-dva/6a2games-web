@@ -49,27 +49,31 @@ cone / beam / zone / lob / bounce / sweep / ricochet / orbit / slap. Profily se 
 
 **Perky útoků** (`PS.WEAPON_PERKS`) jsou druhá osa vylepšení: každý útok má 1–2 perky na počty
 (další projektil/odraz/cíl/zóna, dvojité útoky, širší úhly, rychlejší tiky), každý s malým
-stropem. Efekty čte `PS.Weapon` přes `this.perk(id)`, stav drží `weapon.perkLevels`.
+stropem. Účinek jedné úrovně je pole `value` perku; efekty čte `PS.Weapon` přes `perk(id)`
+(úroveň) a `perkBonus(id)` (úroveň × `value`), stav drží `weapon.perkLevels`.
 
 **Pasivky** (`PS.UPGRADES`): max HP, DMG, CD, rychlost, plocha, magnet, regen, armor, DMG na
 bosse, krit, XP gain, heal za kill. Základní slabou regeneraci mají všichni (`player.baseRegen`).
 
 ## Nepřátelé (`PS.ENEMIES`, `js/systems/spawner.js`)
 
-- **Nekonečná progrese tierů:** nový tier každých `tierSeconds`. Tier *n* → typ `(n−1) % 5`,
-  level `⌊(n−1)/5⌋+1` (gufrau → kravaťáci → pikaři → rodiče → policisté → gufrau lvl 2 → …).
+- **Nekonečná progrese tierů:** nový tier každých `tierSeconds`. Tier *n* → typ podle pořadí
+  v `PS.ENEMIES`, po každém kole typů o úroveň výš (`PS.tierInfo`; gufrau → kravaťáci → pikaři
+  → rodiče → policisté → gufrau lvl 2 → …). Vzhled úrovní (velikost, tón) je `PS.LEVEL_LOOK`.
   Síla roste plynule: `enemyHp`, `enemyDmg`, `enemySpeed`.
 - Každý typ má **vlastní rychlost** (`speedMult`). **Hrdina musí vždy zůstat nejrychlejší** —
   strop rychlosti nepřátel je pod `player.speed`.
 - **Odolnost vůči odhozu (anti-AFK):** knockback slábne s levelem nepřítele, bossové odolávají
-  nejvíc (`GameScene`, výpočet `resist` u knockbacku) → žádná builda neudrží perimetr donekonečna.
+  nejvíc (`PS.BALANCE.knockback`, výpočet v `GameScene.knockback`) → žádná builda neudrží
+  perimetr donekonečna.
 - Strop živých nepřátel `maxEnemies` (přebytek → silnější jedinci).
 
 ## Spawn (`PS.Spawner`)
 
-- Spawn probíhá v prstenci za okrajem kamery **s biasem do směru pohybu** — před hráčem nejde
-  utíkat donekonečna; příliš vzdálení nepřátelé se teleportují zpět k okraji. Vše je relativní
-  k hrdinovi, ne k mapě (`mapSize` výkon ani hustotu neovlivní).
+- Spawn probíhá v prstenci za okrajem kamery **s biasem do směru pohybu** (`trickleRing`,
+  `spawnBias`) — před hráčem nejde utíkat donekonečna; příliš vzdálení nepřátelé se teleportují
+  zpět k okraji (`recycle`). Vše je relativní k hrdinovi, ne k mapě (`mapSize` výkon ani hustotu
+  neovlivní). Mix sil nových nepřátel: `trickleMix`, u hordy `horde.mix`.
 - Proud je **nerovnoměrný**: stálý proud `spawnRate` (roste s časem) + krátké vlnky (`surge`)
   + občas velká telegrafovaná **horda** (`horde`, `spawnHorde` — soustředěný nápor z jednoho
   směru s hláškou „VALÍ SE DAV!", otřesem a zvukem).
@@ -78,14 +82,15 @@ bosse, krit, XP gain, heal za kill. Základní slabou regeneraci mají všichni 
 ## Bossové a aréna („ring")
 
 - Bossové (`PS.BOSSES`) mají vlastní mechaniky (projektily, pushwave, melee swing, summoner,
-  hypnóza) a přicházejí na **časovém plánu** (`bossFirst`, pak à `bossInterval`); n-tý boss má
-  sílu 5n (`bossHp`, `bossDmg`), skiny se cyklí donekonečna.
+  hypnóza; parametry útoku v poli `attack`) a přicházejí na **časovém plánu** (`bossFirst`,
+  pak à `bossInterval`); n-tý boss má sílu n × `bossStrengthStep` (`bossHp`, `bossDmg`,
+  `bossSpeed`), skiny se cyklí donekonečna.
 - Při příchodu bosse se běžní nepřátelé seběhnou na **kruh kolem hrdiny** (`GameScene.startBossFight`,
   poloměr `arenaRadius`, rozestup `arenaSlotGap`) a utvoří **neprostupnou, nezranitelnou zeď** —
   souboj je 1v1 (uvnitř bojují jen vyvolanci bosse summonera). Každý zabere nejbližší volný slot
   na své straně (kdo se nevejde, zmizí bez XP); prázdné sloty doplní noví nepřátelé.
 - Formace probíhá **vždy zvenku** (kdo je uvnitř, radiálně ustoupí na okraj; ostatní obíhají po
-  obvodu, nikdy středem) s krátkým sprintem (`ringFormUntil`).
+  obvodu, nikdy středem) s krátkým sprintem (`arenaFormMs`, `arenaFormSpeed`).
 - Hrdina ring nemůže prorazit (geometrický clamp); na okraji dostává normální kontaktní damage.
 - Aréna se během souboje **pomalu stahuje** (`arenaShrinkDelay`, `arenaShrinkDur`,
   `arenaMinRadius`) — souboj nejde beztrestně natahovat.

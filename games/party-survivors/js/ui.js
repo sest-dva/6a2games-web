@@ -1,5 +1,7 @@
 // ============================================================
-// Party Survivors — sdílené UI helpery + správa kláves
+// Party Survivors — sdílené pomocníky všech scén: detekce dotyku, nastavení
+// kláves (PS.Keys), UI prvky a texty (PS.UI), bezpečné okraje obrazovky,
+// přepínání scale režimu a celé obrazovky.
 // ============================================================
 window.PS = window.PS || {};
 
@@ -176,26 +178,6 @@ PS.UI = {
     return t;
   },
 
-  // Padající konfety — party atmosféra menu obrazovek
-  confetti(scene, quantityMs = 130) {
-    const { width: W } = scene.scale;
-    return scene.add.particles(0, 0, 'px', {
-      x: { min: 0, max: W }, y: -10,
-      lifespan: 9000,
-      speedY: { min: 40, max: 130 }, speedX: { min: -40, max: 40 },
-      rotate: { start: 0, end: 360 },
-      scaleX: { min: 0.8, max: 2.4 }, scaleY: { min: 0.8, max: 2.4 },
-      alpha: { start: 0.95, end: 0.4 },
-      tint: PS.COLORS.confetti,
-      quantity: 1, frequency: quantityMs,
-    }).setDepth(-1);
-  },
-
-  // Velké rozmazané barevné "blob" světlo na pozadí
-  glowBlob(scene, x, y, color, scale = 6, alpha = 0.10) {
-    return scene.add.image(x, y, 'glow').setTint(color).setScale(scale).setAlpha(alpha).setDepth(-2);
-  },
-
   // Klubová atmosféra na pozadí menu — sjednoceno s vizuálem hry: pomalu
   // bloudící barevné reflektory (ADD blend), jemné stoupající světelné částice
   // místo konfet a vinětace (text/UI vystupuje ze tmy). Vše je ZA obsahem
@@ -235,22 +217,31 @@ PS.UI = {
       .setScrollFactor(0).setDepth(-1).setDisplaySize(W + 40, H + 40);
   },
 
+  // Přepne zvuk (klávesa M, tlačítko v HUD) a krátce ohlásí nový stav; vrací, jestli je ztlumeno.
+  toggleMute(scene) {
+    PS.Audio.setMuted(!PS.Audio.muted);
+    this.toast(scene, PS.Audio.muted ? 'ZVUK: VYPNUTO' : 'ZVUK: ZAPNUTO');
+    return PS.Audio.muted;
+  },
+
   // Bezpečné okraje v HERNÍCH souřadnicích — kolik px je u režimu ENVELOP
   // useknuto za okrajem viewportu (na každé straně). Na PC (bez ořezu) ~nuly.
   safeInset(scene) {
-    const cv = scene.sys.game.canvas;
-    const r = cv.getBoundingClientRect();
-    const gw = scene.scale.gameSize.width, gh = scene.scale.gameSize.height;
-    const sx = (r.width / gw) || 1, sy = (r.height / gh) || 1;
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const canvasRect = scene.sys.game.canvas.getBoundingClientRect();
+    const gameW = scene.scale.gameSize.width, gameH = scene.scale.gameSize.height;
+    // kolik obrazovkových px připadá na herní px (u canvasu nulové velikosti 1)
+    const scaleX = (canvasRect.width / gameW) || 1, scaleY = (canvasRect.height / gameH) || 1;
+    const viewportW = window.innerWidth, viewportH = window.innerHeight;
     return {
-      left:   Math.max(0, -r.left) / sx,
-      right:  Math.max(0, r.right - vw) / sx,
-      top:    Math.max(0, -r.top) / sy,
-      bottom: Math.max(0, r.bottom - vh) / sy,
+      left:   Math.max(0, -canvasRect.left) / scaleX,
+      right:  Math.max(0, canvasRect.right - viewportW) / scaleX,
+      top:    Math.max(0, -canvasRect.top) / scaleY,
+      bottom: Math.max(0, canvasRect.bottom - viewportH) / scaleY,
     };
   },
 };
+
+// ---------- Displej (scale režim, celá obrazovka) ----------
 
 // Spolehlivé přepnutí scale režimu za běhu (mobil). Jen nastavit `scaleMode`
 // NESTAČÍ — Phaser nepřepočítá layout, dokud se nepřenastaví i interní

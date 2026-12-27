@@ -50,54 +50,54 @@ function loadMusic() {
     /** Posune čas (hrající skladby se posunou s ním) a nechá proběhnout jeden snímek. */
     advance(ms) {
       now += ms;
-      music.els.forEach(el => { if (!el.paused) el.currentTime += ms / 1000; });
+      music.players.forEach(el => { if (!el.paused) el.currentTime += ms / 1000; });
       const frame = nextFrame;
       nextFrame = null;
       if (frame) frame();
     },
-    /** Dojede těsně před konec skladby, kde začíná prolínání. */
+    /** Dojede na začátek prolínání a nechá ho rozběhnout. */
     reachCrossfade() {
-      this.advance(music.fadeIn * 1000);
-      music.els[music.cur].currentTime = TRACK_SECONDS - music.crossfade;
+      this.advance(music.fadeInSec * 1000);
+      music.players[music.activePlayerIndex].currentTime = TRACK_SECONDS - music.crossfadeSec;
       this.advance(FRAME_MS);
     },
-    playingCount: () => music.els.filter(el => !el.paused).length,
+    playingCount: () => music.players.filter(el => !el.paused).length,
   };
 }
 
 test('ztlumení během prolínání: po zapnutí zvuku hraje jen nová skladba', () => {
-  const player = loadMusic();
-  player.music.start();
-  player.reachCrossfade();
-  assert.equal(player.playingCount(), 2, 'prolínání hraje obě skladby');
+  const harness = loadMusic();
+  harness.music.start();
+  harness.reachCrossfade();
+  assert.equal(harness.playingCount(), 2, 'prolínání hraje obě skladby');
 
-  player.setMuted(true);
-  player.advance(player.music.crossfade * 1000 + FRAME_MS); // prolínání doběhne za ztlumení
-  player.setMuted(false);
+  harness.setMuted(true);
+  harness.advance(harness.music.crossfadeSec * 1000 + FRAME_MS); // prolínání doběhne za ztlumení
+  harness.setMuted(false);
 
-  assert.equal(player.playingCount(), 1);
-  assert.equal(player.music.els[player.music.cur].paused, false, 'hraje nová skladba');
+  assert.equal(harness.playingCount(), 1);
+  assert.equal(harness.music.players[harness.music.activePlayerIndex].paused, false, 'hraje nová skladba');
 });
 
 test('prolínání, které začne za ztlumení, nic nespustí, dokud se zvuk nezapne', () => {
-  const player = loadMusic();
-  player.music.start();
-  player.setMuted(true);
+  const harness = loadMusic();
+  harness.music.start();
+  harness.setMuted(true);
 
-  player.reachCrossfade();
-  assert.equal(player.playingCount(), 0);
-  player.setMuted(false);
+  harness.reachCrossfade();
+  assert.equal(harness.playingCount(), 0);
+  harness.setMuted(false);
 
-  assert.equal(player.playingCount(), 2, 'po zapnutí zvuku prolínání pokračuje');
+  assert.equal(harness.playingCount(), 2, 'po zapnutí zvuku prolínání pokračuje');
 });
 
 test('hra spuštěná ztlumená nehraje, po zapnutí zvuku začne', () => {
-  const player = loadMusic();
-  player.setMuted(true);
+  const harness = loadMusic();
+  harness.setMuted(true);
 
-  player.music.start();
-  assert.equal(player.playingCount(), 0);
-  player.setMuted(false);
+  harness.music.start();
+  assert.equal(harness.playingCount(), 0);
+  harness.setMuted(false);
 
-  assert.equal(player.playingCount(), 1);
+  assert.equal(harness.playingCount(), 1);
 });
