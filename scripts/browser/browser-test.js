@@ -11,6 +11,12 @@ const { openSite, openTab } = require('./site');
 
 let sitePromise = null;
 
+/** Web a Chrome společný všem testům; otevře se s prvním testem. */
+function sharedSite() {
+  sitePromise ??= openSite();
+  return sitePromise;
+}
+
 after(async () => {
   if (sitePromise) await (await sitePromise).close();
 });
@@ -25,8 +31,7 @@ after(async () => {
  */
 function browserTest(name, { device, path, beforeLoad }, scenario) {
   test(name, async () => {
-    sitePromise ??= openSite();
-    const site = await sitePromise;
+    const site = await sharedSite();
     const { page, errors } = await openTab(site, device);
     try {
       if (beforeLoad) await beforeLoad(page, site);
@@ -43,4 +48,4 @@ function browserTest(name, { device, path, beforeLoad }, scenario) {
   });
 }
 
-module.exports = { browserTest };
+module.exports = { browserTest, sharedSite };

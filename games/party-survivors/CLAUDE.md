@@ -22,7 +22,8 @@
 2. Každý poznatek ověř testem, než podle něj něco změníš. Hlavní test je **automatický hráč ve
    skutečné hře v Chromu**: uhýbá, sbírá a vybírá vylepšení s lidsky pomalými reakcemi a v několika
    úrovních šikovnosti, odehraje víc her a změří délku runu, příčiny smrti a sílu útoků. Nesmí
-   zapisovat do ostrého žebříčku. `balance-sim.js` hru nespouští, je to jen doplněk pro sílu útoků.
+   zapisovat do ostrého žebříčku. Nástroj je `tools/autoplay/` (`README.md`, oddíl Nástroje).
+   `balance-sim.js` hru nespouští, je to jen doplněk pro sílu útoků.
 3. Řekni, co test potvrdil a co ne. Když výsledek nesedí se zkušeností uživatele, neber to jako
    jeho omyl — nabídni, ať zahraje sám, a automatického hráče podle toho oprav.
 4. Teprve pak navrhni změny a nech si je schválit; po každé skupině změn stejný test zopakuj

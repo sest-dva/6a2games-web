@@ -25,6 +25,7 @@ const DISCLOSED_SERVICES = [
 const PC = { viewport: { width: 1280, height: 720 } };
 const MOBILE_LANDSCAPE = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
 
+/** @type {Record<string, string>} */
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -50,7 +51,7 @@ function listTrackedFiles() {
 function startServer() {
   const trackedFiles = listTrackedFiles();
   const server = http.createServer((req, res) => {
-    const repoPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname).slice(1);
+    const repoPath = decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname).slice(1);
     if (!trackedFiles.has(repoPath)) {
       res.writeHead(404).end();
       return;
@@ -68,13 +69,17 @@ function startServer() {
 }
 
 // ---------- Web = server + prohlížeč ----------
+/** @typedef {{ browser: import('playwright-core').Browser, baseUrl: string, close(): Promise<void> }} Site */
+
+/** @returns {Promise<Site>} */
 async function openSite() {
   let browser;
   try {
     // Paměť stránek (bfcache) playwright běžně vypíná; návrat ze hry do menu na ní stojí.
     browser = await chromium.launch({ channel: 'chrome', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
   } catch (err) {
-    throw new Error('Nepodařilo se spustit Google Chrome — je nainstalovaný?\n' + err.message, { cause: err });
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error('Nepodařilo se spustit Google Chrome — je nainstalovaný?\n' + reason, { cause: err });
   }
   const server = await startServer();
   return {
@@ -87,7 +92,10 @@ async function openSite() {
   };
 }
 
-// Zapisuje do errors každou chybu, kterou stránka od téhle chvíle ohlásí.
+/**
+ * Zapisuje do errors každou chybu, kterou stránka od téhle chvíle ohlásí.
+ * @param {import('playwright-core').Page} page @param {string} baseUrl @param {string[]} errors
+ */
 function collectErrors(page, baseUrl, errors) {
   page.on('pageerror', err => errors.push(err.stack || err.message));
   page.on('console', msg => {
@@ -102,9 +110,13 @@ function collectErrors(page, baseUrl, errors) {
   });
 }
 
-// Prázdná záložka s vlastním úložištěm. Chyby stránky se sbírají do errors;
-// záložku zavírá volající přes page.context().close().
+/**
+ * Prázdná záložka s vlastním úložištěm. Chyby stránky se sbírají do errors;
+ * záložku zavírá volající přes page.context().close().
+ * @param {Site} site @param {import('playwright-core').BrowserContextOptions} device
+ */
 async function openTab(site, device) {
+  /** @type {string[]} */
   const errors = [];
   const context = await site.browser.newContext(device);
   await context.route('**/*', route => {

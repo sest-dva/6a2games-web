@@ -97,10 +97,28 @@ Node skripty v `tools/` (spouštět ze složky hry, ne z kořene repa); herní d
 | `node tools/read-wording.js [--json]` | vypíše řádky `wording.xlsx` s vyplněným sloupcem „Nový text" (úpravy k zapracování) |
 | `node tools/build-music.js` | komprese hudby (potřebuje `ffmpeg` v PATH; nebo dvojklik `tools/compress-music.bat`) |
 | `node tools/check-heroes.js` | parita `HERO_NAMES` (backend) ↔ `PS.HEROES`; exit 1 = nesoulad |
+| `node games/party-survivors/tools/autoplay/run.js …` (z kořene repa) | **automatický hráč**: odehraje zadané hry ve skutečné hře v Chromu a zapíše průběh každé (řádky JSON) |
+| `node games/party-survivors/tools/autoplay/report.js <výsledky> [<výstup.md>]` (z kořene repa) | souhrn výsledků automatického hráče v tabulkách |
 
 - **Úprava textů:** `build-wording.js` → uživatel vyplní sloupec „Nový text" v `wording.xlsx` →
   `read-wording.js` vypíše změny → zapracovat do zdrojových souborů (sloupec „Zdroj") → znovu
   `build-wording.js`.
+- **Automatický hráč** (`tools/autoplay/`): `bot.js` se vloží do stránky hry a hraje jako člověk —
+  jednou za reakční dobu vybere směr (uhýbá, sbírá, drží nepřátele v dosahu, krouží kolem bosse)
+  a zadá ho stejnou cestou jako hráč; vylepšení bere podle zvolené strategie. `run.js` pouští hry
+  po jedné, zrychleně pevným krokem a bez kreslení (nebo s `--realtime` ve skutečném čase), se
+  semínkem náhody; spojení ven je zablokované, do ostrého žebříčku se nic nezapíše. Hry se zadávají
+  plánem (`--plan`, pole her) nebo jednotlivě (`--hero`); přepínače jsou popsané v hlavičce
+  `run.js`, úrovně šikovnosti a strategie karet v `bot.js`. Výsledky a plány měření patří mimo git
+  (`_interni/party-survivors/mereni/`). Postup měření balancu je v `CLAUDE.md` hry.
+  - **Zrychlený běh jede na vlastních hodinách:** smyčka Phaseru stojí a `Date.now` ve stránce
+    ukazuje herní čas (Phaser podle něj posouvá tweeny); kamera se posouvá po každém kroku, i když
+    se nekreslí. Stejné zadání proto dá stejnou hru — hlídá to `scripts/browser/autoplay.browser.js`.
+  - **Herní logika nesmí viset na skutečném čase ani na kreslení** (`setTimeout`,
+    `performance.now`, události vykreslení): zrychlený běh by ji neměřil. Patří na `gameTime`,
+    `time.delayedCall` nebo konec tweenu.
+  - Jeden soubor výsledků = jedna podoba hry; hry s `--patch` a bez něj `report.js` v jednom
+    souboru odmítne.
 - **Hudba:** mastery v `music/` (v `.gitignore`) → `build-music.js` je zkomprimuje na 128k MP3 do
   `music/compressed/` a **vygeneruje `js/playlist.js`**. Přidání tracku: master s dalším volným
   číselným prefixem (např. `06_nazev.wav`) do `music/` + spustit skript.

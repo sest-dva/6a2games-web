@@ -1,7 +1,7 @@
 {
   // Kontrola typů zapsaných v komentářích JSDoc (viz docs/kod.md). Nic nesestavuje.
-  // Jen nová logika a nástroje; starší kód her a nástrojů typy nemá. Nový nástroj ve scripts/
-  // připsat do "files", scripts/lib/ se bere celá.
+  // Jen nová logika a nástroje; starší kód her a nástrojů typy nemá. Nový nástroj (ve scripts/
+  // i u hry) připsat do "files", scripts/lib/ se bere celá.
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
@@ -11,6 +11,9 @@
     "module": "nodenext",
     "types": ["node"]
   },
-  "files": ["scripts/audit.js", "scripts/hook-stop.js", "scripts/run-tests.js"],
+  "files": [
+    "scripts/audit.js", "scripts/hook-stop.js", "scripts/run-tests.js",
+    "games/party-survivors/tools/autoplay/run.js", "games/party-survivors/tools/autoplay/report.js"
+  ],
   "include": ["scripts/lib/*.js", "stats-server/tools/*.js"]
 }
