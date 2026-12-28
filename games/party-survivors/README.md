@@ -99,6 +99,7 @@ Node skripty v `tools/` (spouštět ze složky hry, ne z kořene repa); herní d
 | `node tools/check-heroes.js` | parita `HERO_NAMES` (backend) ↔ `PS.HEROES`; exit 1 = nesoulad |
 | `node games/party-survivors/tools/autoplay/run.js …` (z kořene repa) | **automatický hráč**: odehraje zadané hry ve skutečné hře v Chromu a zapíše průběh každé (řádky JSON) |
 | `node games/party-survivors/tools/autoplay/report.js <výsledky> [<výstup.md>]` (z kořene repa) | souhrn výsledků automatického hráče v tabulkách |
+| `node games/party-survivors/tools/autoplay/play.js --out <výsledky> [--patch <úprava.js>]` (z kořene repa) | **zkušební okno**: místní hra ve viditelném Chromu, hraje člověk a každá jeho hra se zapíše stejným záznamem jako hry automatu |
 
 - **Úprava textů:** `build-wording.js` → uživatel vyplní sloupec „Nový text" v `wording.xlsx` →
   `read-wording.js` vypíše změny → zapracovat do zdrojových souborů (sloupec „Zdroj") → znovu
@@ -119,6 +120,12 @@ Node skripty v `tools/` (spouštět ze složky hry, ne z kořene repa); herní d
     `time.delayedCall` nebo konec tweenu.
   - Jeden soubor výsledků = jedna podoba hry; hry s `--patch` a bez něj `report.js` v jednom
     souboru odmítne.
+  - **Zkušební okno** (`play.js`): stejný web bez spojení ven, ale ve viditelném okně a se zvukem;
+    `bot.js` v něm hru neřídí, jen zapisuje (šikovnost a strategie `human`, vzdaná hra má
+    `conceded`). Každá dohraná hra se uloží hned po svém konci, víc her po sobě i po obnovení
+    stránky; končí se zavřením okna. S `--patch` si člověk zahraje navrženou změnu dat dřív, než
+    se udělá ve hře. Slouží k porovnání automatu s lidmi — soubor smí míchat podoby hry, každý
+    řádek nese svou; `report.js` je jen pro hry automatu a takový soubor nečte.
 - **Hudba:** mastery v `music/` (v `.gitignore`) → `build-music.js` je zkomprimuje na 128k MP3 do
   `music/compressed/` a **vygeneruje `js/playlist.js`**. Přidání tracku: master s dalším volným
   číselným prefixem (např. `06_nazev.wav`) do `music/` + spustit skript.

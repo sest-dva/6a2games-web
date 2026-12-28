@@ -256,4 +256,4 @@ Při změně souboru, který tu není, se čte celý (viz krok 3).
   `LeaderboardScene.js`, `HeroSelectScene.js`
 - `games/party-survivors/js/main.js`
 - `games/party-survivors/tools/balance-sim.js`
-- `games/party-survivors/tools/autoplay/` (všechny tři soubory)
+- `games/party-survivors/tools/autoplay/` (všechny čtyři soubory)

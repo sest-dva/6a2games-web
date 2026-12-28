@@ -71,12 +71,22 @@ function startServer() {
 // ---------- Web = server + prohlížeč ----------
 /** @typedef {{ browser: import('playwright-core').Browser, baseUrl: string, close(): Promise<void> }} Site */
 
-/** @returns {Promise<Site>} */
-async function openSite() {
+/**
+ * Spustí server a Chrome. Běžně bez okna; `visible` otevře maximalizované okno, ve kterém může
+ * hrát člověk (zkušební okno hry).
+ * @param {{ visible?: boolean }} [options]
+ * @returns {Promise<Site>}
+ */
+async function openSite({ visible = false } = {}) {
   let browser;
   try {
-    // Paměť stránek (bfcache) playwright běžně vypíná; návrat ze hry do menu na ní stojí.
-    browser = await chromium.launch({ channel: 'chrome', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+    browser = await chromium.launch({
+      channel: 'chrome',
+      headless: !visible,
+      args: visible ? ['--start-maximized'] : [],
+      // Paměť stránek (bfcache) playwright běžně vypíná; návrat ze hry do menu na ní stojí.
+      ignoreDefaultArgs: ['--disable-back-forward-cache'],
+    });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error('Nepodařilo se spustit Google Chrome — je nainstalovaný?\n' + reason, { cause: err });
@@ -86,8 +96,12 @@ async function openSite() {
     browser,
     baseUrl: `http://127.0.0.1:${server.address().port}/`,
     async close() {
-      await browser.close();
-      server.close();
+      // Viditelné okno mohl člověk zavřít sám; server se zastaví, i kdyby zavírání prohlížeče selhalo.
+      try {
+        if (browser.isConnected()) await browser.close();
+      } finally {
+        server.close();
+      }
     },
   };
 }

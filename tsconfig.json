@@ -13,7 +13,8 @@
   },
   "files": [
     "scripts/audit.js", "scripts/hook-stop.js", "scripts/run-tests.js",
-    "games/party-survivors/tools/autoplay/run.js", "games/party-survivors/tools/autoplay/report.js"
+    "games/party-survivors/tools/autoplay/run.js", "games/party-survivors/tools/autoplay/report.js",
+    "games/party-survivors/tools/autoplay/play.js"
   ],
   "include": ["scripts/lib/*.js", "stats-server/tools/*.js"]
 }

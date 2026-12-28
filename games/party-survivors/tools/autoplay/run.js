@@ -21,6 +21,7 @@
 //                       přidá k id hry.
 // Jeden výstupní soubor patří jedné podobě hry (verze hry a hráče, úprava dat): na výstup
 // z jiné podoby běh nenaváže a skončí chybou.
+// Hry, které hraje člověk, zapisuje stejným záznamem zkušební okno (play.js vedle).
 // Plán = pole her { id, heroId, skill, policy, seed, part?, mobile?, preferCard?, realtime?, trace? }.
 // Bez --realtime běží hra zrychleně pevným krokem a bez kreslení.
 // ============================================================
@@ -69,9 +70,15 @@ const { formatTime, parseResults } = require('./report');
  * a hráče (viz gameVersion); patch: úprava dat (viz patchLabel), nebo null.
  * @typedef {PlayedGame & { commit: string, patch: string | null }} GameRecord
  *
+ * Záznam hry, kterou hrál člověk (zkušební okno, play.js): stejný jako u automatu, jen bez
+ * semínka náhody a s příznakem vzdané hry.
+ * @typedef {Omit<BotRecord, 'seed'> & { seed: null, conceded?: boolean }} HumanRecord
+ *
  * Stránka hry, jak ji vidí funkce posílané do prohlížeče: hra z main.js a hráč vložený z bot.js.
  * @typedef {{ start(options: BotOptions): void, runFast(maxSteps: number): boolean,
- *   isFinished(): boolean, gameSec(): number, takeRecord(): BotRecord }} PSBot
+ *   isFinished(): boolean, gameSec(): number, takeRecord(): BotRecord,
+ *   recordHumanGames(onFinished: (record: HumanRecord) => void): void,
+ *   isRecordingHumanGames(): boolean }} PSBot
  * @typedef {typeof window & { PSBot: PSBot, __psGame: any }} GamePage
  */
 
@@ -194,10 +201,22 @@ function gameVersion() {
 
 /**
  * Jméno úpravy dat pro výsledky: název souboru a otisk obsahu — upravený soubor se stejným
- * názvem je jiná úprava.
+ * názvem je jiná úprava. Obsah předá volající, který soubor už přečetl a chce otisk téhož čtení.
  * @param {string} patchFile
+ * @param {Buffer} [content]
  */
-const patchLabel = patchFile => `${path.basename(patchFile)}@${shortHash(fs.readFileSync(patchFile))}`;
+const patchLabel = (patchFile, content = fs.readFileSync(patchFile)) => `${path.basename(patchFile)}@${shortHash(content)}`;
+
+/**
+ * Běh zabitý uprostřed zápisu nechá poslední řádek výstupu nedopsaný; další záznam se k němu
+ * nesmí přilepit. Výstup, který ještě není, nechá být.
+ * @param {string} outFile
+ */
+function closeLastLine(outFile) {
+  if (!fs.existsSync(outFile)) return;
+  const text = fs.readFileSync(outFile, 'utf8');
+  if (text && !text.endsWith('\n')) fs.appendFileSync(outFile, '\n');
+}
 
 /**
  * Id her, které už ve výstupu jsou. Výstup s hrami z jiné podoby hry (verze, úprava dat)
@@ -208,10 +227,8 @@ const patchLabel = patchFile => `${path.basename(patchFile)}@${shortHash(fs.read
  */
 function readFinishedIds(outFile, variant) {
   if (!fs.existsSync(outFile)) return new Set();
-  const text = fs.readFileSync(outFile, 'utf8');
-  // Běh zabitý uprostřed zápisu nechá poslední řádek nedopsaný; další záznam se k němu nesmí přilepit.
-  if (text && !text.endsWith('\n')) fs.appendFileSync(outFile, '\n');
-  const { games: records, damagedLines } = parseResults(text);
+  closeLastLine(outFile);
+  const { games: records, damagedLines } = parseResults(fs.readFileSync(outFile, 'utf8'));
   if (damagedLines) console.warn(`Výstup má nečitelné řádky (${damagedLines}, přerušený zápis) — jejich hry se odehrají znovu.`);
   const other = records.find(record => record.commit !== variant.commit || (record.patch || null) !== variant.patch);
   if (other) {
@@ -224,7 +241,7 @@ function readFinishedIds(outFile, variant) {
 
 /**
  * Jak hra skončila, pro výpis průběhu běhu.
- * @param {PlayedGame} record
+ * @param {Pick<PlayedGame, 'cutOff' | 'stalemate' | 'bossFights' | 'diedInBossFight'>} record
  */
 function describeEnd(record) {
   if (record.cutOff) return 'UTNUTO';
@@ -234,20 +251,31 @@ function describeEnd(record) {
 
 // ---------- Jedna hra ----------
 /**
- * Na načtené stránce hry počká na menu, vloží hráče (a úpravu dat) a spustí zadanou hru.
+ * Na načtené stránce hry počká na menu a vloží do ní hráče z bot.js, případně i úpravu dat.
  * @param {import('playwright-core').Page} page
- * @param {PlannedGame} game
+ * @param {string} [patchSource] text úpravy herních dat (obsah souboru z --patch)
  */
-async function startBot(page, game) {
+async function injectBot(page, patchSource) {
+  // Hra je připravená, jakmile běží jiná scéna než načítací (po načtení stránky je to menu).
   await page.waitForFunction(() => {
     const phaserGame = /** @type {GamePage} */ (window).__psGame;
-    return phaserGame && phaserGame.isBooted && phaserGame.scene.isActive('Menu');
+    return phaserGame && phaserGame.isBooted
+      && phaserGame.scene.getScenes(true).some((/** @type {any} */ scene) => scene.scene.key !== 'Boot');
   });
   await page.addScriptTag({ path: BOT_SCRIPT });
   // Úprava dat se spouští tak, aby její chyba shodila hru: napůl provedená úprava by jinak
   // dala výsledky, které se tváří jako platné. Text skriptu jde jako argument — samotný text
   // by Playwright vyhodnotil a výsledek, je-li to funkce, ještě zavolal.
-  if (game.patch) await page.evaluate(source => { (0, eval)(source); }, fs.readFileSync(game.patch, 'utf8'));
+  if (patchSource) await page.evaluate(source => { (0, eval)(source); }, patchSource);
+}
+
+/**
+ * Na načtené stránce hry spustí zadanou hru s automatickým hráčem.
+ * @param {import('playwright-core').Page} page
+ * @param {PlannedGame} game
+ */
+async function startBot(page, game) {
+  await injectBot(page, game.patch ? fs.readFileSync(game.patch, 'utf8') : undefined);
   await page.evaluate(options => /** @type {GamePage} */ (window).PSBot.start(options), {
     heroId: game.heroId, skill: game.skill, policy: game.policy, preferCard: game.preferCard,
     joystick: !!game.mobile, seed: game.seed, trace: !!game.trace, realtime: !!game.realtime,
@@ -345,4 +373,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { GAME_PATH, checkPlan, describeEnd, parseArgs, playGame, readFinishedIds, readGames, startBot };
+module.exports = {
+  GAME_PATH, checkPlan, closeLastLine, describeEnd, gameVersion, injectBot, parseArgs, patchLabel, playGame,
+  readFinishedIds, readGames, startBot,
+};

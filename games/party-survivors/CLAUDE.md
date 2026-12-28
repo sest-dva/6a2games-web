@@ -25,7 +25,8 @@
    zapisovat do ostrého žebříčku. Nástroj je `tools/autoplay/` (`README.md`, oddíl Nástroje).
    `balance-sim.js` hru nespouští, je to jen doplněk pro sílu útoků.
 3. Řekni, co test potvrdil a co ne. Když výsledek nesedí se zkušeností uživatele, neber to jako
-   jeho omyl — nabídni, ať zahraje sám, a automatického hráče podle toho oprav.
+   jeho omyl — nabídni, ať zahraje sám, a automatického hráče podle toho oprav. Jeho hry zapíše
+   zkušební okno (`tools/autoplay/play.js`) stejným záznamem, jaký mají hry automatu.
 4. Teprve pak navrhni změny a nech si je schválit; po každé skupině změn stejný test zopakuj
    a porovnej s měřením před ní. Zábavnost test nezměří, tu posoudí uživatel hraním.
 
