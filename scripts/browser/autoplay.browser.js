@@ -1,7 +1,8 @@
 // Automatický hráč Party Survivors (games/party-survivors/tools/autoplay): zrychlený běh je
 // opakovatelný (stejné zadání dá stejnou hru) a hra v něm vidí totéž co při kreslení. Hlídá tím
 // i hru: zásah navázaný na skutečný čas by se ve zrychleném běhu pokaždé trefil jinam.
-// Zkušební okno (play.js): hry, které hraje člověk, se zapíšou stejným záznamem.
+// Zkušební okno (play.js): hry, které hraje člověk, se zapíšou stejným záznamem a s podrobnou
+// stopou (trace.js).
 'use strict';
 /* global window, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
 const assert = require('node:assert/strict');
@@ -10,8 +11,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 const {
-  RECORDER_BACK_MESSAGE, RUNNING_GAME_SKIPPED_MESSAGE, SAVED_MESSAGE_START, WRITE_FAILED_MESSAGE_START,
-  openRecordedGame, watchWindow, writeWaitingGames,
+  RECORDER_BACK_MESSAGE, RUNNING_GAME_SKIPPED_MESSAGE, SAVED_MESSAGE_START, TRACE_FAILED_MESSAGE, WRITE_FAILED_MESSAGE_START,
+  openRecordedGame, watchWindow, writeWaiting,
 } = require('../../games/party-survivors/tools/autoplay/play');
 const { GAME_PATH, playGame, startBot } = require('../../games/party-survivors/tools/autoplay/run');
 const { browserTest, sharedSite } = require('./browser-test');
@@ -128,7 +129,18 @@ async function waitForMessages(messages, start, count = 1) {
   }
 }
 
-const readSavedGames = outFile => fs.readFileSync(outFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+const readLines = file => fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+const readSavedGames = readLines;
+const readTrace = (outFile, game) => readLines(path.join(path.dirname(outFile), game.traceFile));
+
+// Počká, až zkušební okno převezme první část zápisu rozehrané hry.
+async function waitForOpenGame(recorded) {
+  const deadline = Date.now() + MESSAGE_TIMEOUT_MS;
+  while (!recorded.openGame) {
+    assert.ok(Date.now() < deadline, 'okno nepřevzalo zápis rozehrané hry');
+    await new Promise(resolve => setTimeout(resolve, FAST_POLL_MS));
+  }
+}
 
 /**
  * Otevře zkušební okno (bez viditelného okna, jako ostatní testy), provede scénář a uklidí.
@@ -169,11 +181,157 @@ describe('zkušební okno', { concurrency: 3, timeout: TEST_TIMEOUT_MS }, () => 
         { heroId: game.heroId, skill: game.skill, policy: game.policy, level: game.level, conceded: game.conceded, patch: game.patch },
         { heroId: FIRST_HERO, skill: 'human', policy: 'human', level: 2, conceded: undefined, patch: null });
       assert.ok(game.id.startsWith(`human|${FIRST_HERO}|`) && game.commit, 'hra má id a verzi hry');
+      assert.ok(game.gameCommit, 'hra nese i verzi samotné hry, kterou ladění automatu nezmění');
       assert.equal(game.picks.length, 1);
       assert.equal(game.picks[0].picked, game.picks[0].offered[0], 'vybraná je první karta z nabídky');
       assert.equal(game.lastHits.at(-1).source, 'other', 'smrtelný zásah je v záznamu');
       assert.ok(game.hp.length > 0, 'záznam nese životy v čase');
       assert.deepEqual(game.pageErrors, []);
+    });
+  });
+
+  test('stopa hry nese směr, kterým člověk šel, okolí hráče, zásahy a vybranou kartu', async () => {
+    await withRecordedGame(async ({ page, messages, outFile }) => {
+      await startHumanGame(page, FIRST_HERO);
+      await page.keyboard.down('ArrowRight');
+      await page.waitForFunction(() => window.__psGame.scene.getScene('Game').player.body.velocity.x > 0);
+      await page.keyboard.up('ArrowRight');
+      await page.waitForFunction(() => window.__psGame.scene.getScene('Game').player.body.velocity.x === 0);
+      await levelUpAndPickFirstCard(page);
+      const lost = await hitPlayer(page, DEADLY_HIT);
+
+      await waitForMessages(messages, SAVED_MESSAGE_START);
+      const [game] = readSavedGames(outFile);
+      const trace = readTrace(outFile, game);
+      const ofType = type => trace.filter(entry => entry.type === type);
+      assert.equal(game.traceError, undefined);
+      assert.equal(trace[0].type, 'start');
+      assert.deepEqual(ofType('move').map(entry => entry.to), [[0, 0], [1, 0], [0, 0]]);
+      assert.ok(ofType('situation').length > 0, 'stopa nese situace');
+      assert.equal(ofType('pick')[0].picked, game.picks[0].picked);
+      assert.equal(ofType('build').length, 2, 'sestava na začátku a po vybrané kartě');
+      assert.equal(ofType('inputReset').length, 1, 'po výběru karty hra pustila klávesy sama');
+      assert.equal(ofType('hit').at(-1).lost, Math.round(lost * 100) / 100, 'smrtelný zásah je ve stopě');
+      assert.ok(trace.every((entry, i) => i === 0 || entry.t >= trace[i - 1].t), 'záznamy jdou po sobě v čase');
+    });
+  });
+
+  // Z toho, co je v situaci, se má dát znovu sestavit rozhodnutí o směru — co chybí, to se
+  // automatický hráč od člověka nenaučí.
+  test('situace ve stopě popisuje všechno, co hráč kolem sebe má', async () => {
+    await withRecordedGame(async ({ page }) => {
+      await startHumanGame(page, FIRST_HERO);
+
+      const {
+        kind, strongerKind, situation, frozenSituation, strength, enemyHp, thrownHp, bossHp, strongerScale, body,
+      } = await page.evaluate(() => {
+        const game = window.__psGame.scene.getScene('Game'), { x, y } = game.player;
+        game.enemies.clear(true, true);
+        game.gems.clear(true, true);
+        const enemy = game.spawner.spawnEnemyAt(3, x + 100, y - 50);
+        enemy.slowUntil = game.gameTime + 1000;
+        enemy.slowPct = 0.2;
+        const thrown = game.spawner.spawnEnemyAt(8, x - 90, y + 40); // druhá úroveň — větší tělo
+        thrown.kbUntil = game.gameTime + 1000;
+        game.spawner.spawnEnemyAt(3, x + 5000, y); // mimo obraz
+        game.bossFight = { boss: null, cx: x + 10, cy: y, r: 400, startedAt: game.gameTime };
+        game.spawner.placeBoss(PS.BOSSES[0], 1, 5);
+        const boss = game.bossFight.boss;
+        boss.setPosition(x - 200, y);
+        game.bossSpitTeeth(boss);
+        game.dropGem(x + 60, y + 60, 7);
+        game.spawnPowerupAt(PS.POWERUPS[0], x, y + 150);
+        game.runda = { x: x + 1200, y: y + 3 };
+        game.addZone({ x: x + 20, y, r: 30, dur: 2, source: 'tagovani', tint: 0 });
+        const swing = { boss, range: 210, half: 1, dir: 0, dmg: 9, landsAt: game.gameTime + 500 };
+
+        const trace = window.PSTrace.create(game);
+        trace.recordStep(swing);
+        const entries = trace.takeEntries();
+        const findKind = strength => entries.find(entry => entry.type === 'enemyKind' && entry.strength === strength);
+        game.freezeUntil = swing.landsAt + 1; // klíč-freeze sebraný během náběhu švih zruší
+        game.gameTime += 300;
+        trace.recordStep(swing);
+        const found = {
+          kind: findKind(3), strongerKind: findKind(8), situation: entries.find(entry => entry.type === 'situation'),
+          frozenSituation: trace.takeEntries().find(entry => entry.type === 'situation'),
+          strength: { dmg: enemy.dmg, maxHp: enemy.maxHp }, enemyHp: enemy.hp, thrownHp: thrown.hp, bossHp: boss.hp,
+          strongerScale: thrown.scaleX, body: PS.BALANCE.bodies.enemy,
+        };
+        // hra běží dál: podvržená Runda a aréna nemají své obrázky
+        game.runda = null;
+        game.bossFight = null;
+        return found;
+      });
+
+      assert.deepEqual({ dmg: kind.dmg, maxHp: kind.maxHp }, strength);
+      assert.deepEqual(situation.enemies, [[100, -50, 3, enemyHp, 0.8, 0], [-90, 40, 8, thrownHp, 1, 2]],
+        'jen viditelní nepřátelé: zpomalený a ten, kterého nese odhoz');
+      assert.ok(strongerScale > 1, 'nepřítel druhé úrovně je větší');
+      assert.ok(Math.abs(strongerKind.halfSize[0] - body.w * strongerScale / 2) < 0.01, 'tělo většího nepřítele má správnou velikost');
+      assert.deepEqual({ at: situation.boss.at, hp: situation.boss.hp }, { at: [-200, 0], hp: bossHp });
+      assert.deepEqual(situation.arena, [10, 0, 400]);
+      assert.equal(situation.swing.landsInMs, 500);
+      assert.equal(frozenSituation.swing, undefined, 'švih, který zmrazení zruší, ve stopě není');
+      assert.ok(situation.shots.length > 0 && situation.shots.every(shot => shot[2] > 0), 'zuby letí od bosse k hráči');
+      assert.deepEqual(situation.gems, [[60, 60, 7]]);
+      assert.deepEqual(situation.powerups, [[0, 150, 'heal']]);
+      assert.deepEqual(situation.runda, [1200, 3]);
+      assert.deepEqual(situation.zones, [[20, 0, 30, 2000, 'tagovani']]);
+    });
+  });
+
+  test('sebraný klíček a odměny z Rundy jsou v záznamu hry', async () => {
+    await withRecordedGame(async ({ page, messages, outFile }) => {
+      await startHumanGame(page, FIRST_HERO);
+      await page.evaluate(() => {
+        const game = window.__psGame.scene.getScene('Game');
+        const heal = PS.POWERUPS.find(powerup => powerup.id === 'heal');
+        game.spawnPowerupAt(heal, game.player.x, game.player.y);
+        game.collectPowerup(game.powerups.getFirstAlive());
+        game.applyRundaRewards([{ kind: 'key', def: heal }, { kind: 'upgrade', choice: { type: 'passive', id: 'kebab' } }]);
+      });
+      await hitPlayer(page, DEADLY_HIT);
+
+      await waitForMessages(messages, SAVED_MESSAGE_START);
+      const [game] = readSavedGames(outFile);
+      assert.deepEqual(game.powerups.map(powerup => powerup.id), ['heal'], 'klíček z Rundy se nepočítá jako sebraný z mapy');
+      assert.deepEqual(game.rundas.map(runda => runda.rewards), [['key:heal', 'passive:kebab']]);
+      assert.deepEqual(game.picks, []);
+      const builds = readTrace(outFile, game).filter(entry => entry.type === 'build');
+      assert.deepEqual(builds.at(-1).passives, { kebab: 1 }, 'stopa nese sestavu po Rundě');
+    });
+  });
+
+  test('nedohraná hra se nezahodí — ani po novém načtení stránky, ani po zavření okna', async () => {
+    await withRecordedGame(async ({ recorded, page, messages, outFile }) => {
+      const watching = watchWindow(recorded, { pollMs: FAST_POLL_MS });
+      await startHumanGame(page, FIRST_HERO);
+      await waitForOpenGame(recorded);
+      await page.reload({ waitUntil: 'load' });
+      await waitForMessages(messages, RECORDER_BACK_MESSAGE);
+      await startHumanGame(page, SECOND_HERO);
+      await waitForOpenGame(recorded);
+      await page.close();
+
+      assert.equal(await watching, 2);
+      const games = readSavedGames(outFile);
+      assert.deepEqual(games.map(game => [game.heroId, game.cutOff, game.diedInBossFight]), [[FIRST_HERO, true, 0], [SECOND_HERO, true, 0]]);
+      assert.ok(games.every(game => readTrace(outFile, game)[0].type === 'start'), 'každá hra má svou stopu');
+      assert.ok(games.every(game => game.weapons.length === 1), 'záznam nese stav hry v posledním průběžném zápisu');
+    });
+  });
+
+  test('chyba stopy hru neshodí ani nepřipraví o záznam, jen se v něm přizná', async () => {
+    await withRecordedGame(async ({ page, messages, outFile }) => {
+      await page.evaluate(() => { window.PSTrace.create = () => { throw new Error('stopa spadla'); }; });
+      await startHumanGame(page, FIRST_HERO);
+      await hitPlayer(page, DEADLY_HIT);
+
+      await waitForMessages(messages, TRACE_FAILED_MESSAGE);
+      const [game] = readSavedGames(outFile);
+      assert.match(game.traceError, /stopa spadla/);
+      assert.deepEqual({ hero: game.heroId, cutOff: game.cutOff, errors: game.pageErrors }, { hero: FIRST_HERO, cutOff: false, errors: [] });
     });
   });
 
@@ -273,7 +431,7 @@ describe('zkušební okno', { concurrency: 3, timeout: TEST_TIMEOUT_MS }, () => 
 
       fs.rmdirSync(outFile);
       fs.writeFileSync(outFile, HALF_WRITTEN_LINE); // zápis, který selhal v půlce, po sobě nechal kus řádku
-      const allWritten = writeWaitingGames(recorded);
+      const allWritten = writeWaiting(recorded);
 
       assert.equal(allWritten, true);
       const [fragment, gameLine, ...others] = fs.readFileSync(outFile, 'utf8').trim().split('\n');

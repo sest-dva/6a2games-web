@@ -56,6 +56,7 @@ const { formatTime, parseResults } = require('./report');
  *   diedInBossFight: number, stalemate?: boolean, bossFights: BossFight[],
  *   damageTaken: Record<string, number>, hp: number[][], fightTrace?: number[][],
  *   picks: { level: number, atSec: number, picked: string, offered: string[] }[],
+ *   powerups: { atSec: number, id: string }[], rundas: { atSec: number, rewards: string[] }[],
  *   lastHits: { at: number, source: string, lost: number }[],
  *   weapons: { id: string, level: number, perks: Record<string, number>, damage: number, kills: number }[],
  *   passives: Record<string, number> }} BotRecord
@@ -68,22 +69,32 @@ const { formatTime, parseResults } = require('./report');
  *
  * Řádek výstupního souboru: odehraná hra a podoba hry, na které se hrála. commit: verze hry
  * a hráče (viz gameVersion); patch: úprava dat (viz patchLabel), nebo null.
- * @typedef {PlayedGame & { commit: string, patch: string | null }} GameRecord
+ * @typedef {PlayedGame & GameVariant} GameRecord
+ *
+ * Podoba hry. commit: verze hry i hráče dohromady (ladění hráče ji mění); gameCommit: verze
+ * samotné hry — podle ní se pozná, že člověk a automat hráli tutéž hru; patch: úprava dat.
+ * @typedef {{ commit: string, gameCommit: string, patch: string | null }} GameVariant
  *
  * Záznam hry, kterou hrál člověk (zkušební okno, play.js): stejný jako u automatu, jen bez
- * semínka náhody a s příznakem vzdané hry.
- * @typedef {Omit<BotRecord, 'seed'> & { seed: null, conceded?: boolean }} HumanRecord
+ * semínka náhody, s dotykovým displejem podle skutečnosti a s příznakem vzdané hry. traceError:
+ * chyba, na které skončila podrobná stopa (trace.js).
+ * @typedef {Omit<BotRecord, 'seed'> & { seed: null, mobile: boolean, finished: boolean,
+ *   conceded?: boolean, traceError?: string }} HumanRecord
+ *
+ * Část zápisu hry člověka, jak ji stránka průběžně předává: nové záznamy stopy (popis
+ * v hlavičce trace.js) a dosavadní, na konci hry hotový záznam.
+ * @typedef {{ entries: { type: string, t: number }[], record: HumanRecord, isFinished: boolean }} HumanBatch
  *
  * Stránka hry, jak ji vidí funkce posílané do prohlížeče: hra z main.js a hráč vložený z bot.js.
  * @typedef {{ start(options: BotOptions): void, runFast(maxSteps: number): boolean,
  *   isFinished(): boolean, gameSec(): number, takeRecord(): BotRecord,
- *   recordHumanGames(onFinished: (record: HumanRecord) => void): boolean,
+ *   recordHumanGames(onBatch: (batch: HumanBatch) => void): boolean,
  *   isRecordingHumanGames(): boolean }} PSBot
  * @typedef {typeof window & { PSBot: PSBot, __psGame: any }} GamePage
  */
 
 const GAME_PATH = 'games/party-survivors/partysurvivors.html';
-const BOT_SCRIPT = path.join(__dirname, 'bot.js');
+const PAGE_SCRIPTS = ['trace.js', 'bot.js'].map(name => path.join(__dirname, name)); // bot.js si při načtení bere funkce z trace.js
 const FAST_STEPS_PER_CALL = 600;   // 10 s hry na jedno volání stránky — prohlížeč mezi nimi stihne dýchat
 const REALTIME_POLL_MS = 2000;
 const MAX_STUCK_POLLS = 5;         // tolikrát po sobě smí hra hlásit stejný čas (překryv Rundy chvíli trvá)
@@ -95,9 +106,9 @@ const VALUE_PARAMS = ['plan', 'out', 'hero', 'skill', 'policy', 'seed',  // para
   'prefer-card', 'max-min', 'run-min', 'patch'];
 const RUN_PARAMS = ['plan', 'out', 'max-min', 'run-min', 'patch'];       // platí pro celý běh; ostatní zadávají jednu hru
 const PLAN_KEYS = ['id', 'part', 'heroId', 'skill', 'policy', 'seed', 'mobile', 'realtime', 'trace', 'preferCard'];
-// soubory, které určují, co se měří: hra, Phaser a hráč sám
-const VERSION_PATHS = ['games/party-survivors/js', 'games/party-survivors/partysurvivors.html',
-  'games/party-survivors/tools/autoplay', 'vendor/phaser'];
+// soubory, které určují, co se měří: hra s Phaserem a hráč sám
+const GAME_PATHS = ['games/party-survivors/js', 'games/party-survivors/partysurvivors.html', 'vendor/phaser'];
+const PLAYER_PATH = 'games/party-survivors/tools/autoplay';
 
 // ---------- Parametry příkazové řádky ----------
 /**
@@ -187,16 +198,26 @@ function checkPlan(plan) {
 const shortHash = content => crypto.createHash('sha1').update(content).digest('hex').slice(0, 6);
 
 /**
- * Verze toho, co se měří: poslední commit, který změnil hru nebo hráče, a za plusem otisk změn,
- * které v gitu ještě nejsou (hraje se z pracovní složky) — dvě různé rozdělané podoby hry tak
- * mají různou verzi.
+ * Verze souborů na daných cestách: poslední commit, který je změnil, a za plusem otisk změn,
+ * které v gitu ještě nejsou (hraje se z pracovní složky) — dvě různé rozdělané podoby tak mají
+ * různou verzi.
+ * @param {string[]} paths
  */
-function gameVersion() {
+function filesVersion(paths) {
   /** @param {string[]} args */
   const git = args => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
-  const lastCommit = git(['log', '-1', '--format=%h', '--', ...VERSION_PATHS]).trim();
-  const uncommitted = git(['diff', 'HEAD', '--', ...VERSION_PATHS]);
+  const lastCommit = git(['log', '-1', '--format=%h', '--', ...paths]).trim();
+  const uncommitted = git(['diff', 'HEAD', '--', ...paths]);
   return uncommitted ? `${lastCommit}+${shortHash(uncommitted)}` : lastCommit;
+}
+
+/**
+ * Podoba hry, jaká je právě v pracovní složce.
+ * @param {string | null} patch jméno úpravy dat (viz patchLabel)
+ * @returns {GameVariant}
+ */
+function currentVariant(patch) {
+  return { commit: filesVersion([...GAME_PATHS, PLAYER_PATH]), gameCommit: filesVersion(GAME_PATHS), patch };
 }
 
 /**
@@ -222,7 +243,7 @@ function closeLastLine(outFile) {
  * Id her, které už ve výstupu jsou. Výstup s hrami z jiné podoby hry (verze, úprava dat)
  * odmítne — navázáním by se v něm smíchaly.
  * @param {string} outFile
- * @param {{ commit: string, patch: string | null }} variant podoba hry, která se teď měří
+ * @param {Pick<GameVariant, 'commit' | 'patch'>} variant podoba hry, která se teď měří
  * @returns {Set<string>}
  */
 function readFinishedIds(outFile, variant) {
@@ -251,7 +272,8 @@ function describeEnd(record) {
 
 // ---------- Jedna hra ----------
 /**
- * Na načtené stránce hry počká na menu a vloží do ní hráče z bot.js, případně i úpravu dat.
+ * Na načtené stránce hry počká na menu a vloží do ní automatického hráče se zapisovačem
+ * (PAGE_SCRIPTS), případně i úpravu dat.
  * @param {import('playwright-core').Page} page
  * @param {string} [patchSource] text úpravy herních dat (obsah souboru z --patch)
  */
@@ -262,7 +284,7 @@ async function injectBot(page, patchSource) {
     return phaserGame && phaserGame.isBooted
       && phaserGame.scene.getScenes(true).some((/** @type {any} */ scene) => scene.scene.key !== 'Boot');
   });
-  await page.addScriptTag({ path: BOT_SCRIPT });
+  for (const script of PAGE_SCRIPTS) await page.addScriptTag({ path: script });
   // Úprava dat se spouští tak, aby její chyba shodila hru: napůl provedená úprava by jinak
   // dala výsledky, které se tváří jako platné. Text skriptu jde jako argument — samotný text
   // by Playwright vyhodnotil a výsledek, je-li to funkce, ještě zavolal.
@@ -331,7 +353,7 @@ async function main() {
   const games = readGames(args).map(game => (patch
     ? { ...game, patch, id: `${game.id}|${path.basename(patch, '.js')}` }
     : game));
-  const variant = { commit: gameVersion(), patch: patch ? patchLabel(patch) : null };
+  const variant = currentVariant(patch ? patchLabel(patch) : null);
   const finishedIds = readFinishedIds(out, variant);
   const maxGameMin = numberParam(args.values, 'max-min', DEFAULT_MAX_GAME_MIN);
   const stopAt = Date.now() + numberParam(args.values, 'run-min', Infinity) * 60000;
@@ -374,6 +396,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  GAME_PATH, checkPlan, closeLastLine, describeEnd, gameVersion, injectBot, parseArgs, patchLabel, playGame,
+  GAME_PATH, checkPlan, closeLastLine, currentVariant, describeEnd, injectBot, parseArgs, patchLabel, playGame,
   readFinishedIds, readGames, startBot,
 };

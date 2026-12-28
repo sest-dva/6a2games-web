@@ -121,8 +121,13 @@ Node skripty v `tools/` (spouštět ze složky hry, ne z kořene repa); herní d
     souboru odmítne.
   - **Zkušební okno** (`play.js`): stejný web bez spojení ven, ale ve viditelném okně a se zvukem;
     `bot.js` v něm hru neřídí, jen zapisuje (šikovnost a strategie `human`, vzdaná hra má
-    `conceded`). Každá dohraná hra se uloží hned po svém konci, víc her po sobě i po obnovení
-    stránky; končí se zavřením okna. S `--patch` si člověk zahraje navrženou změnu dat dřív, než
+    `conceded`). Každá hra se uloží hned po svém konci, víc her po sobě i po obnovení stránky;
+    nedohraná (zavřené okno, pád prohlížeče) se uloží s `cutOff`. Končí se zavřením okna.
+    K řádku hry patří **podrobná stopa** (`traceFile`, složka `<výstup>-stopy`): kam člověk šel a co
+    kolem sebe viděl, několikrát za sekundu — formát popisuje hlavička `trace.js`. Nese všechno,
+    podle čeho automat volí směr, takže jde jeho volbu porovnat s volbou člověka. Stopa má
+    stovky kB za minutu hry: zpracovávat skriptem, nečíst ji celou. Shodu verze hry člověka
+    a automatu ukazuje `gameCommit` (`commit` se mění i laděním automatu). S `--patch` si člověk zahraje navrženou změnu dat dřív, než
     se udělá ve hře. Slouží k porovnání automatu s lidmi — soubor smí míchat podoby hry, každý
     řádek nese svou; `report.js` je jen pro hry automatu a takový soubor nečte.
 - **Hudba:** mastery v `music/` (v `.gitignore`) → `build-music.js` je zkomprimuje na 128k MP3 do

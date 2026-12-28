@@ -3,9 +3,15 @@
 // ------------------------------------------------------------
 // Otevře místní hru ve viditelném okně Chromu (scripts/browser/site.js — spojení ven je
 // zablokované, do ostrého žebříčku ani do měření návštěvnosti se nic nezapíše) a vloží do ní
-// zapisovač z bot.js. Člověk hraje jako obvykle; každou dohranou nebo vzdanou hru skript hned
-// připíše jako řádek JSON do výstupního souboru — se stejnými údaji jako hry automatického hráče
-// (run.js), takže jdou porovnat. Končí se zavřením okna.
+// zapisovač (bot.js a trace.js). Člověk hraje jako obvykle a skript zapisuje dvojí:
+//  - výstupní soubor: jeden řádek JSON za hru, hned jak skončí — stejné údaje jako u her
+//    automatického hráče (run.js), takže jdou porovnat;
+//  - stopu každé hry (složka vedle výstupu, jméno souboru je v řádku hry jako traceFile): kudy
+//    člověk šel a co kolem sebe viděl, průběžně během hry. Co záznamy stopy znamenají, popisuje
+//    hlavička trace.js. Po zápisu, který napoprvé selhal v půlce (plný disk), může stopa mít
+//    jeden nečitelný řádek a po něm několik záznamů podruhé.
+// Hra, která se nedohraje (zavřené okno, nové načtení stránky, pád prohlížeče), se zapíše
+// v podobě z posledního průběžného zápisu a má cutOff. Končí se zavřením okna.
 //
 // Spuštění z kořene repa:
 //   node games/party-survivors/tools/autoplay/play.js --out <výsledky.jsonl> [--patch <soubor.js>]
@@ -20,36 +26,47 @@ const path = require('path');
 const { errors: playwrightErrors } = require('playwright-core');
 const { openSite, openTab } = require('../../../../scripts/browser/site');
 const { formatTime } = require('./report');
-const { GAME_PATH, closeLastLine, describeEnd, gameVersion, injectBot, parseArgs, patchLabel } = require('./run');
+const { GAME_PATH, closeLastLine, currentVariant, describeEnd, injectBot, parseArgs, patchLabel } = require('./run');
 
 /**
  * @typedef {import('./run').GamePage} GamePage
  * @typedef {import('./run').HumanRecord} HumanRecord
- * @typedef {{ commit: string, patch: string | null }} GameVariant podoba hry (viz run.js)
+ * @typedef {import('./run').HumanBatch} HumanBatch
+ * @typedef {import('./run').GameVariant} GameVariant
  *
- * Řádek výstupního souboru: záznam hry z bot.js a k němu podoba hry, na které se hrálo.
- * @typedef {HumanRecord & GameVariant & { id: string, mobile: boolean, cutOff: boolean,
+ * Řádek výstupního souboru: záznam hry z bot.js a k němu podoba hry, na které se hrálo. cutOff:
+ * hra se nedohrála; traceFile: soubor se stopou hry, cesta od složky výstupu.
+ * @typedef {HumanRecord & GameVariant & { id: string, cutOff: boolean, traceFile: string,
  *   pageErrors: string[] }} HumanGame
  *
+ * Právě hraná hra: cesta k souboru stopy, podoba hry, na které začala, a její poslední průběžně
+ * předaný záznam.
+ * @typedef {{ id: string, tracePath: string, variant: GameVariant, record: HumanRecord }} OpenGame
+ *
+ * Text, který čeká na připsání do souboru; game = hra, kterou tím člověk bude mít uloženou.
+ * @typedef {{ file: string, text: string, game?: HumanGame }} WaitingWrite
+ *
  * Otevřené zkušební okno a všechno, co skript potřebuje k zápisu jeho her. pageErrors: chyby,
- * které stránka ohlásila od poslední dohrané hry; variant: podoba hry, která je ve stránce
- * právě načtená (null, dokud se hra nenačte poprvé); waitingGames: dohrané hry, které se ještě
- * nepodařilo zapsat; writeFailed: poslední zápis selhal (selhání se hlásí jen jednou, ne při
- * každém dalším pokusu).
+ * které stránka ohlásila od poslední uložené hry; variant: podoba hry, která je ve stránce
+ * právě načtená (null, dokud se hra nenačte poprvé); writeFailed: poslední zápis selhal
+ * (selhání se hlásí jen jednou, ne při každém dalším pokusu).
  * @typedef {{ page: import('playwright-core').Page, pageErrors: string[], outFile: string,
  *   patchFile?: string, log: (message: string) => void, variant: GameVariant | null,
- *   waitingGames: HumanGame[], savedCount: number, writeFailed: boolean }} RecordedWindow
+ *   openGame: OpenGame | null, waitingWrites: WaitingWrite[], savedCount: number,
+ *   writeFailed: boolean }} RecordedWindow
  */
 
 const PLAY_PARAMS = ['out', 'patch'];
 const POLL_MS = 1000;                        // jak často skript kontroluje, že zapisovač ve stránce běží
 const MAX_FAILED_POLLS = 5;                  // tolikrát po sobě smí kontrola selhat (stránka se zrovna načítá)
 const WINDOW_DEVICE = { viewport: null };    // záložka bez pevné velikosti: hra vyplní okno, jak ho má člověk roztažené
-const SAVE_GAME_BINDING = 'psSaveHumanGame'; // funkce ve stránce, kterou zapisovač předává dohranou hru skriptu
+const SAVE_BATCH_BINDING = 'psSaveHumanBatch'; // funkce ve stránce, kterou zapisovač předává části zápisu skriptu
+const TRACE_DIR_SUFFIX = '-stopy';           // složka se stopami her = jméno výstupního souboru a tahle přípona
 const RECORDER_BACK_MESSAGE = 'Hra se načetla znovu — zapisování pokračuje.';
 const RUNNING_GAME_SKIPPED_MESSAGE = 'Rozehraná hra se nezapíše — začala dřív, než se zapisování vrátilo. Další už ano.';
 const SAVED_MESSAGE_START = 'Uloženo:';
 const WRITE_FAILED_MESSAGE_START = 'Hru se nepodařilo zapsat';
+const TRACE_FAILED_MESSAGE = 'Pozor: podrobná stopa téhle hry není celá (chyba je v záznamu hry). Dej o tom vědět Claudovi.';
 
 // ---------- Zapisovač ve stránce ----------
 /**
@@ -68,24 +85,26 @@ async function ensureRecorder(recorded) {
     return !bot ? 'missing' : bot.isRecordingHumanGames() ? 'recording' : 'failed';
   });
   if (recorder === 'recording') return false;
+  // Nová stránka bez zapisovače: hra rozehraná na té předchozí už pokračovat nebude.
+  saveUnfinishedGame(recorded);
   // Minulý pokus na téhle stránce skončil napůl: začít na čistě načtené stránce, ať se úprava
   // dat neuplatní podruhé.
   if (recorder === 'failed') await page.reload({ waitUntil: 'load' });
   // Úprava dat se čte jednou: z téhož obsahu je otisk v záznamu i to, co se ve stránce spustí.
   const patchBytes = patchFile ? fs.readFileSync(patchFile) : null;
-  recorded.variant = { commit: gameVersion(), patch: patchFile && patchBytes ? patchLabel(patchFile, patchBytes) : null };
+  recorded.variant = currentVariant(patchFile && patchBytes ? patchLabel(patchFile, patchBytes) : null);
   await injectBot(page, patchBytes ? patchBytes.toString('utf8') : undefined);
   const skipsRunningGame = await page.evaluate(binding => {
     const gamePage = /** @type {any} */ (window);
-    return gamePage.PSBot.recordHumanGames((/** @type {HumanRecord} */ record) => gamePage[binding](record));
-  }, SAVE_GAME_BINDING);
+    return gamePage.PSBot.recordHumanGames((/** @type {HumanBatch} */ batch) => gamePage[binding](batch));
+  }, SAVE_BATCH_BINDING);
   if (skipsRunningGame) recorded.log(RUNNING_GAME_SKIPPED_MESSAGE);
   return true;
 }
 
 /**
- * Otevře hru v nové záložce a pustí v ní zapisovač: každou dohranou hru zapíše do `outFile`
- * a ohlásí přes `log`.
+ * Otevře hru v nové záložce a pustí v ní zapisovač: každou hru zapíše do `outFile`, její stopu
+ * do složky vedle něj a uložení ohlásí přes `log`.
  * @param {import('../../../../scripts/browser/site').Site} site
  * @param {import('playwright-core').BrowserContextOptions} device
  * @param {string} outFile
@@ -94,23 +113,17 @@ async function ensureRecorder(recorded) {
  */
 async function openRecordedGame(site, device, outFile, { patchFile, log = console.log } = {}) {
   closeLastLine(outFile);
+  fs.mkdirSync(traceDir(outFile), { recursive: true });
   const { page, errors } = await openTab(site, device);
   /** @type {RecordedWindow} */
   const recorded = {
-    page, pageErrors: errors, outFile, patchFile, log, variant: null, waitingGames: [], savedCount: 0, writeFailed: false,
+    page, pageErrors: errors, outFile, patchFile, log, variant: null,
+    openGame: null, waitingWrites: [], savedCount: 0, writeFailed: false,
   };
   try {
-    // Stránka předává hru sama hned, jak skončí: kdyby se na ni skript jen ptal, hra dohraná
-    // těsně před zavřením okna nebo novým načtením stránky by se ztratila.
-    await page.exposeFunction(SAVE_GAME_BINDING, (/** @type {HumanRecord} */ record) => {
-      // hru předává zapisovač a ten se pouští až po určení podoby hry (ensureRecorder)
-      const variant = /** @type {GameVariant} */ (recorded.variant);
-      recorded.waitingGames.push({
-        ...record, id: `human|${record.heroId}|${new Date().toISOString()}`, mobile: false, cutOff: false,
-        pageErrors: recorded.pageErrors.splice(0), ...variant,
-      });
-      writeWaitingGames(recorded);
-    });
+    // Stránka předává zápis sama: kdyby se na něj skript jen ptal, konec hry těsně před zavřením
+    // okna nebo novým načtením stránky by se ztratil.
+    await page.exposeFunction(SAVE_BATCH_BINDING, (/** @type {HumanBatch} */ batch) => receiveBatch(recorded, batch));
     await page.goto(new URL(GAME_PATH, site.baseUrl).href, { waitUntil: 'load' });
     await ensureRecorder(recorded);
   } catch (err) {
@@ -120,29 +133,86 @@ async function openRecordedGame(site, device, outFile, { patchFile, log = consol
   return recorded;
 }
 
-// ---------- Zápis her ----------
+// ---------- Převzetí zápisu ze stránky ----------
+/** @param {string} outFile */
+const traceDir = outFile => path.join(path.dirname(outFile), path.basename(outFile, path.extname(outFile)) + TRACE_DIR_SUFFIX);
+
+/**
+ * Převezme od stránky část zápisu hry; první část novou hru zakládá, poslední ji uzavírá.
+ * @param {RecordedWindow} recorded
+ * @param {HumanBatch} batch
+ */
+function receiveBatch(recorded, { entries, record, isFinished }) {
+  if (!recorded.openGame) {
+    const startedAt = new Date().toISOString();
+    recorded.openGame = {
+      id: `human|${record.heroId}|${startedAt}`,
+      tracePath: path.join(traceDir(recorded.outFile), `${startedAt.replaceAll(':', '-')}-${record.heroId}.jsonl`),
+      // zápis předává zapisovač a ten se pouští až po určení podoby hry (ensureRecorder)
+      variant: /** @type {GameVariant} */ (recorded.variant),
+      record,
+    };
+  }
+  recorded.openGame.record = record;
+  if (entries.length) {
+    recorded.waitingWrites.push({
+      file: recorded.openGame.tracePath, text: entries.map(entry => JSON.stringify(entry) + '\n').join(''),
+    });
+  }
+  if (isFinished) closeOpenGame(recorded, { cutOff: false });
+  writeWaiting(recorded);
+}
+
+/**
+ * Uzavře právě hranou hru (je-li nějaká) a zařadí ji k zápisu do výstupu; další část zápisu už
+ * založí novou.
+ * @param {RecordedWindow} recorded @param {{ cutOff: boolean }} end
+ */
+function closeOpenGame(recorded, { cutOff }) {
+  if (!recorded.openGame) return;
+  const { id, tracePath, variant, record } = recorded.openGame;
+  /** @type {HumanGame} */
+  const game = {
+    ...record, id, cutOff, traceFile: path.relative(path.dirname(recorded.outFile), tracePath).replaceAll('\\', '/'),
+    pageErrors: recorded.pageErrors.splice(0), ...variant,
+  };
+  recorded.waitingWrites.push({ file: recorded.outFile, text: JSON.stringify(game) + '\n', game });
+  recorded.openGame = null;
+}
+
+/**
+ * Uloží hru, která se už nedohraje (je-li nějaká), v podobě z posledního průběžného zápisu.
+ * Vrací, jestli je zapsáno všechno, co na zápis čekalo.
+ * @param {RecordedWindow} recorded
+ */
+function saveUnfinishedGame(recorded) {
+  closeOpenGame(recorded, { cutOff: true });
+  return writeWaiting(recorded);
+}
+
+// ---------- Zápis na disk ----------
 /**
  * Jak hra dopadla, pro výpis člověku u okna.
  * @param {HumanGame} game
  */
 function describeGame(game) {
-  const end = game.conceded ? 'vzdaná hra' : describeEnd(game);
+  const end = game.cutOff ? 'nedohraná hra' : game.conceded ? 'vzdaná hra' : describeEnd(game);
   return `${game.heroId}: ${formatTime(game.survivalSec)}, level ${game.level}, ${end}`;
 }
 
 /**
- * Zapíše do výstupu hry, které na zápis čekají. Hra, kterou se zapsat nepodařilo (soubor má
- * zrovna otevřený jiný program), čeká dál a zkusí se při dalším volání. Vrací, jestli je
- * zapsáno všechno.
+ * Zapíše po řadě všechno, co na zápis čeká. Co se zapsat nepodařilo (soubor má zrovna otevřený
+ * jiný program), čeká dál a zkusí se při dalším volání. Vrací, jestli je zapsáno všechno.
  * @param {RecordedWindow} recorded
  */
-function writeWaitingGames(recorded) {
-  const { waitingGames, outFile, log } = recorded;
-  while (waitingGames.length) {
+function writeWaiting(recorded) {
+  const { waitingWrites, log } = recorded;
+  while (waitingWrites.length) {
+    const { file, text, game } = waitingWrites[0];
     try {
-      // zápis, který selhal v půlce, po sobě mohl nechat kus řádku; hra se k němu nesmí přilepit
-      if (recorded.writeFailed) closeLastLine(outFile);
-      fs.appendFileSync(outFile, JSON.stringify(waitingGames[0]) + '\n');
+      // zápis, který selhal v půlce, po sobě mohl nechat kus řádku; další text se k němu nesmí přilepit
+      if (recorded.writeFailed) closeLastLine(file);
+      fs.appendFileSync(file, text);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (!recorded.writeFailed) log(`${WRITE_FAILED_MESSAGE_START} (${reason}). Zkouším to dál — okno zatím nezavírej.`);
@@ -150,8 +220,11 @@ function writeWaitingGames(recorded) {
       return false;
     }
     recorded.writeFailed = false;
+    waitingWrites.shift();
+    if (!game) continue;
     recorded.savedCount++;
-    log(`${SAVED_MESSAGE_START} ${describeGame(/** @type {HumanGame} */ (waitingGames.shift()))}`);
+    log(`${SAVED_MESSAGE_START} ${describeGame(game)}`);
+    if (game.traceError) log(TRACE_FAILED_MESSAGE);
   }
   return true;
 }
@@ -159,8 +232,8 @@ function writeWaitingGames(recorded) {
 // ---------- Celý běh ----------
 /**
  * Hlídá otevřené okno, dokud ho člověk nezavře: po novém načtení stránky vrací zapisovač
- * a znovu zkouší zápis her, který se nepovedl. Vrací počet uložených her; hra, kterou se
- * nepodařilo zapsat ani po zavření okna, je chyba.
+ * a znovu zkouší zápis, který se nepovedl. Hru, kterou člověk zavřením okna přerušil, uloží
+ * jako nedohranou. Vrací počet uložených her; co se nepodařilo zapsat ani po zavření okna, je chyba.
  * @param {RecordedWindow} recorded
  * @param {{ pollMs?: number }} [options]
  */
@@ -178,15 +251,15 @@ async function watchWindow(recorded, { pollMs = POLL_MS } = {}) {
       if (page.isClosed()) break;
       const isStillLoading = err instanceof playwrightErrors.TimeoutError;
       if (!isStillLoading && ++failedPolls >= MAX_FAILED_POLLS) {
-        writeWaitingGames(recorded);
+        saveUnfinishedGame(recorded);
         throw err;
       }
     }
-    writeWaitingGames(recorded);
+    writeWaiting(recorded);
     await new Promise(resolve => setTimeout(resolve, pollMs));
   }
-  if (!writeWaitingGames(recorded)) {
-    throw new Error(`Do souboru ${recorded.outFile} se nepodařilo zapsat dohrané hry (${recorded.waitingGames.length}).`);
+  if (!saveUnfinishedGame(recorded)) {
+    throw new Error(`Do souboru ${recorded.waitingWrites[0].file} se nepodařilo zapsat odehrané hry.`);
   }
   return recorded.savedCount;
 }
@@ -202,7 +275,7 @@ async function main() {
   const site = await openSite({ visible: true });
   try {
     const recorded = await openRecordedGame(site, WINDOW_DEVICE, out, { patchFile: patch });
-    console.log('Zkušební okno hry je otevřené. Hraj jako obvykle — každá dohraná hra se sama uloží.');
+    console.log('Zkušební okno hry je otevřené. Hraj jako obvykle — každá hra se sama uloží.');
     console.log(patch ? `Hraje se s úpravou ${path.basename(patch)}.` : 'Hraje se hra bez úprav.');
     console.log('Až skončíš, zavři okno prohlížeče.');
     const savedCount = await watchWindow(recorded);
@@ -220,6 +293,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  RECORDER_BACK_MESSAGE, RUNNING_GAME_SKIPPED_MESSAGE, SAVED_MESSAGE_START, WRITE_FAILED_MESSAGE_START,
-  openRecordedGame, watchWindow, writeWaitingGames,
+  RECORDER_BACK_MESSAGE, RUNNING_GAME_SKIPPED_MESSAGE, SAVED_MESSAGE_START, TRACE_FAILED_MESSAGE, WRITE_FAILED_MESSAGE_START,
+  openRecordedGame, watchWindow, writeWaiting,
 };

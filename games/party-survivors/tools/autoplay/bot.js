@@ -7,14 +7,18 @@
 //    jako hráč (joystick, nebo klávesy). Vylepšení vybírá podle zadané strategie. Stránce
 //    podstrčí náhodu se semínkem (ve zrychleném běhu i hodiny), aby šla hra zopakovat;
 //  - jen zapisuje (recordHumanGames; zkušební okno, tools/autoplay/play.js): hraje člověk,
-//    náhoda, hodiny i zvuk zůstávají, jak jsou.
+//    náhoda, hodiny i zvuk zůstávají, jak jsou. K záznamu hry vede i podrobnou stopu pohybu
+//    a okolí hráče (trace.js), ze které se dá automatický hráč doladit.
 // V obou režimech zapisuje průběh hry stejným záznamem pro měření balancu, takže jdou hry lidí
 // a automatu porovnat. Kód hry nemění — metody scén jen obaluje, aby viděl, co se stalo. Čísla
 // tady nejsou balanc hry, ale nastavení hráče (jak rychle reaguje, jak moc riskuje).
 // ============================================================
-/* global window, PS, Phaser */
+/* global window, PS, PSTrace, Phaser */
 window.PSBot = (function () {
   'use strict';
+
+  // co hráč vidí a co mu hrozí — stejně pro rozhodování i pro stopu
+  const { incomingSwing, isVisible, playerSpeed, speedShare, visibleArea } = PSTrace;
 
   // ---------- Úrovně šikovnosti ----------
   // reactionMs: jak často se hráč rozhoduje; lookaheadSec: jak daleko dopředu počítá hrozbu;
@@ -81,6 +85,7 @@ window.PSBot = (function () {
   const FAST_CLOCK_START_MS = 60000;   // pevný začátek hodin; čas od načtení stránky by byl v každém běhu jiný
 
   const HUMAN = 'human';               // šikovnost a strategie v záznamu hry, kterou hrál člověk
+  const HUMAN_BATCH_MS = 5000;         // jak často se zápis hry člověka průběžně předává (o víc se při pádu nepřijde)
 
   // ---------- Strategie výběru vylepšení ----------
   // Každá vrací pořadí karty v nabídce. `run` je stav rozehrané hry (pole popisují newRun a start).
@@ -146,28 +151,12 @@ window.PSBot = (function () {
   }
 
   // ---------- Co hráč vidí ----------
-  // Výřez mapy kolem hrdiny, který je na obrazovce (na mobilu je kamera přiblížená).
-  function visibleArea(game) {
-    const camera = game.cameras.main;
-    const hud = game.scene.get('HUD');
-    const safe = hud && hud.safe;
-    const width = (safe ? safe.width : game.scale.width) / camera.zoom;
-    const height = (safe ? safe.bottom - safe.top : game.scale.height) / camera.zoom;
-    return { halfWidth: width / 2, halfHeight: height / 2 };
-  }
-
-  function isVisible(item, player, view) {
-    return Math.abs(item.x - player.x) <= view.halfWidth && Math.abs(item.y - player.y) <= view.halfHeight;
-  }
-
   // nejbližší viditelní nepřátelé jako prosté záznamy pro předpověď
   function visibleThreats(game, view) {
-    const player = game.player, now = game.gameTime;
-    const frozen = now < game.freezeUntil;
+    const player = game.player;
     const threats = [];
     game.enemies.children.iterate(enemy => {
       if (!enemy || !enemy.active || !isVisible(enemy, player, view)) return;
-      const stands = frozen || enemy.ringWall || now < (enemy.stunUntil || 0);
       threats.push({
         x: enemy.x, y: enemy.y, isBoss: !!enemy.isBoss, isWall: !!enemy.ringWall,
         // kolik životů vezme dotek (dotek bosse bere jen díl jeho síly)
@@ -175,7 +164,7 @@ window.PSBot = (function () {
         // na jakou vzdálenost středů (vodorovně a svisle) se těla dotknou
         touchX: enemy.body.halfWidth + player.body.halfWidth,
         touchY: enemy.body.halfHeight + player.body.halfHeight,
-        speed: stands ? 0 : enemy.speed * (now < (enemy.slowUntil || 0) ? 1 - enemy.slowPct : 1),
+        speed: enemy.speed * speedShare(game, enemy),
         distSq: (enemy.x - player.x) ** 2 + (enemy.y - player.y) ** 2,
       });
     });
@@ -212,7 +201,7 @@ window.PSBot = (function () {
       weapons: weaponReaches(game),
       speed: playerSpeed(game),
       fear: 2 - game.hp / game.stats.maxHp, // čím míň životů, tím opatrněji (1–2)
-      swing: incomingSwing(run),
+      swing: incomingSwing(game, run.pendingSwing),
     };
     situation.orbit = orbitCenter(situation);
     if (run.options.trace && situation.orbit && game.bossFight) traceFight(run, situation);
@@ -225,14 +214,6 @@ window.PSBot = (function () {
       if (score < bestScore) { bestScore = score; best = direction; }
     }
     return best && run.usesJoystick ? addAimError(best, profile.aimErrorRad, run.random) : best;
-  }
-
-  // Ohlášený švih bosse, který ještě dopadne. Hra ho zruší, když boss mezitím padne nebo je
-  // v okamžiku dopadu zmrazený.
-  function incomingSwing(run) {
-    const game = run.game, swing = run.pendingSwing;
-    const willLand = swing && swing.boss.active && game.gameTime < swing.landsAt && swing.landsAt >= game.freezeUntil;
-    return willLand ? swing : null;
   }
 
   // Ladicí stopa souboje (jen s options.trace): čas, vzdálenost od bosse, cílový odstup,
@@ -248,10 +229,6 @@ window.PSBot = (function () {
       Math.round(Phaser.Math.RadToDeg(Math.atan2(player.y - orbit.y, player.x - orbit.x))),
       Math.round(game.hp),
     ]);
-  }
-
-  function playerSpeed(game) {
-    return game.stats.speed * (game.gameTime < game.buffSpeedUntil ? 1 + game.buffSpeedBonus : 1);
   }
 
   function addAimError(direction, errorRad, random) {
@@ -516,7 +493,7 @@ window.PSBot = (function () {
   // ---------- Záznam průběhu hry ----------
   let current = null;              // hra, která se právě hraje nebo se hrála naposledy
   let scenesWatched = false;       // scény už jsou obalené (watchScenes)
-  let onHumanGameFinished = null;  // komu se předá záznam dohrané hry člověka (recordHumanGames)
+  let onHumanBatch = null;         // komu se předává zápis hry člověka (recordHumanGames)
 
   // Stav jedné zaznamenávané hry. Automatický hráč si k němu přidává vlastní (viz start).
   function newRun(options) {
@@ -527,15 +504,33 @@ window.PSBot = (function () {
       fight: null,         // rozehraný souboj s bossem (položka record.bossFights)
       recentHits: [],      // poslední zásahy hráče, kvůli příčině smrti
       nextHpSampleAt: 0,
-      record: { ...options, damageTaken: {}, bossFights: [], picks: [], hp: [], finished: false },
+      trace: null,         // podrobná stopa hry (trace.js); jen u hry člověka
+      nextBatchAt: 0,      // kdy se zápis hry člověka příště předá
+      record: { ...options, damageTaken: {}, bossFights: [], picks: [], powerups: [], rundas: [], hp: [], finished: false },
     };
+  }
+
+  // Stopa je pomůcka navíc: její chyba nesmí shodit hru ani připravit o záznam. Jen se v něm
+  // přizná (traceError) a stopa tím končí.
+  function guardTrace(run, action) {
+    if (run.record.traceError) return;
+    try {
+      action();
+    } catch (err) {
+      run.record.traceError = err instanceof Error ? err.stack : String(err);
+    }
+  }
+
+  // zapíše do stopy, pokud ji hra má (automatický hráč ji nevede)
+  function writeTrace(run, write) {
+    if (run.trace) guardTrace(run, () => write(run.trace));
   }
 
   // hra, do jejíhož záznamu se právě zapisuje; null mezi hrami
   const recordingRun = () => (current && !current.record.finished ? current : null);
 
-  // Obalí metody scén, aby bylo vidět, kdo hráče zranil, jak dopadly souboje s bossy a které
-  // karty si hráč vybral. Stačí jednou za stránku: scény Phaseru jsou mezi hrami tytéž objekty,
+  // Obalí metody scén, aby bylo vidět, kdo hráče zranil, jak dopadly souboje s bossy, které
+  // karty si hráč vybral a co sebral. Stačí jednou za stránku: scény Phaseru jsou mezi hrami tytéž objekty,
   // takže obal platí i pro další hru; zapisuje se vždy do záznamu hry, která právě běží.
   function watchScenes(game) {
     if (scenesWatched) return;
@@ -579,6 +574,7 @@ window.PSBot = (function () {
       run.recentHits.push({ at: Math.round(game.gameTime), source, lost: Math.round(lost) });
       if (run.recentHits.length > RECENT_HITS_KEPT) run.recentHits.shift();
       if (run.fight) run.fight.hpLost += lost;
+      writeTrace(run, trace => trace.add('hit', { source, lost: Math.round(lost * 100) / 100 }));
     });
     wrap(game, 'startBossFight', (startBossFight, cx, cy) => {
       startBossFight(cx, cy);
@@ -609,7 +605,23 @@ window.PSBot = (function () {
       gameOver();
       // Hra člověka se předává až po doběhnutí kódu hry, který právě běží: smrtelný zásah se do
       // záznamu připíše teprve po návratu z gameOver (viz roundTotals).
-      if (run && onHumanGameFinished) window.queueMicrotask(() => onHumanGameFinished(roundTotals(run.record)));
+      if (run && onHumanBatch) window.queueMicrotask(() => handOver(run, roundTotals(run.record)));
+    });
+    wrap(game, 'collectPowerup', (collectPowerup, powerup) => {
+      const run = recordingRun(), isNew = powerup.active; // už sebraný klíček hra přeskočí
+      collectPowerup(powerup);
+      if (!run || !isNew) return;
+      run.record.powerups.push({ atSec: Math.round(game.gameTime / 1000), id: powerup.def.id });
+      writeTrace(run, trace => trace.add('powerup', { id: powerup.def.id }));
+    });
+    // Runda dává klíčky a vylepšení bez nabídky karet, v picks tedy nejsou.
+    wrap(game, 'applyRundaRewards', (applyRundaRewards, rewards) => {
+      applyRundaRewards(rewards);
+      const run = recordingRun();
+      if (!run) return;
+      const got = rewards.map(reward => (reward.kind === 'key' ? `key:${reward.def.id}` : choiceKey(reward.choice)));
+      run.record.rundas.push({ atSec: Math.round(game.gameTime / 1000), rewards: got });
+      writeTrace(run, trace => { trace.add('runda', { rewards: got }); trace.addBuild(); });
     });
     // vzdaná hra končí stejnou cestou jako smrt (HUDScene.concede volá gameOver)
     wrap(game.scene.get('HUD'), 'concede', (concede) => {
@@ -624,10 +636,9 @@ window.PSBot = (function () {
       pick(index);
       // volbu mimo nabídku a druhou volbu v jednom snímku hra odmítne — ty se nezapisují
       if (!run || game.pendingLevelUps >= levelUpsBefore) return;
-      run.record.picks.push({
-        level, atSec: Math.round(game.gameTime / 1000),
-        picked: choiceKey(offered[index]), offered: offered.map(choiceKey),
-      });
+      const choice = { picked: choiceKey(offered[index]), offered: offered.map(choiceKey) };
+      run.record.picks.push({ level, atSec: Math.round(game.gameTime / 1000), ...choice });
+      writeTrace(run, trace => { trace.add('pick', choice); trace.addBuild(); });
     });
   }
 
@@ -635,8 +646,23 @@ window.PSBot = (function () {
   // died: hra skončila smrtí hráče (jinak vzdáním, patem, nebo ji běh utnul).
   // Součty zranění nechává být: smrtelný zásah se připíše až potom (viz roundTotals).
   function finishRecord(run, died) {
-    const game = run.game, record = run.record, fight = run.fight;
-    if (record.finished) return;
+    if (run.record.finished) return;
+    fillEndState(run, run.record, died);
+    run.record.finished = true;
+  }
+
+  // Záznam hry, která běží dál, v podobě, jako by právě teď skončila — kdyby se hra nedohrála
+  // (zavřené okno, pád prohlížeče).
+  function unfinishedRecord(run) {
+    const record = window.structuredClone(run.record);
+    fillEndState(run, record, false);
+    return roundTotals(record);
+  }
+
+  // Doplní do záznamu stav, ve kterém hra právě je. Záznam je buď ten z `run`, nebo jeho kopie;
+  // rozehraný souboj je v něm vždycky poslední.
+  function fillEndState(run, record, died) {
+    const game = run.game, fight = run.fight ? record.bossFights.at(-1) : null;
     if (fight) {
       Object.assign(fight, {
         durationSec: (game.gameTime - fight.startedAt) / 1000,
@@ -658,7 +684,6 @@ window.PSBot = (function () {
       })),
       passives: { ...game.passiveLevels },
     });
-    record.finished = true;
   }
 
   // ---------- Jeden krok hráče ----------
@@ -775,15 +800,16 @@ window.PSBot = (function () {
   /**
    * Zkušební okno: hraje člověk a tenhle skript jen zapisuje průběh každé hry, kterou člověk
    * rozehraje — stejný záznam jako u automatu, šikovnost a strategie 'human'. Hru nespouští ani
-   * neřídí a náhodu, hodiny a zvuk nechává být. Záznam každé dohrané nebo vzdané hry předá
-   * `onFinished` hned, jak hra skončí. Hru, která už běží, nezapisuje a vrátí o tom true: chyběl
-   * by jí začátek a mohla začít ještě bez úpravy dat (po novém načtení stránky se zapisování
-   * vrací s malým zpožděním).
+   * neřídí a náhodu, hodiny a zvuk nechává být. Zápis předává `onBatch` po částech: hned na začátku
+   * hry, pak každých HUMAN_BATCH_MS herního času a naposledy, jak hra skončí (dohraná i vzdaná).
+   * Část je { entries, record, isFinished } — nové záznamy stopy (trace.js) a celý dosavadní
+   * záznam hry. Hru, která už běží, nezapisuje a vrátí o tom true: chyběl by jí začátek a mohla
+   * začít ještě bez úpravy dat (po novém načtení stránky se zapisování vrací s malým zpožděním).
    */
-  function recordHumanGames(onFinished) {
+  function recordHumanGames(onBatch) {
     const phaserGame = window.__psGame;
     const isInGame = () => phaserGame.scene.isActive('HUD');
-    onHumanGameFinished = onFinished;
+    onHumanBatch = onBatch;
     let skipsRunningGame = isInGame();
     phaserGame.events.on(Phaser.Core.Events.PRE_STEP, () => {
       if (!isInGame()) { // menu, konec hry
@@ -791,15 +817,32 @@ window.PSBot = (function () {
         return;
       }
       const game = phaserGame.scene.getScene('Game');
-      if (game.isGameOver || skipsRunningGame) return; // dohraná hra, HUD se teprve zavírá
+      // hra rozehraná před zapnutím zapisování, nebo dohraná hra, které se HUD teprve zavírá
+      if (skipsRunningGame || game.isGameOver) return;
       if (!recordingRun()) {
-        current = newRun({ heroId: game.hero.id, skill: HUMAN, policy: HUMAN, joystick: false, seed: null, trace: false, realtime: true });
+        current = newRun({
+          heroId: game.hero.id, skill: HUMAN, policy: HUMAN, joystick: false, mobile: !!PS.isTouch,
+          seed: null, realtime: true,
+          trace: false, // ladicí stopa soubojů automatu (traceFight); podrobná stopa hry je run.trace
+        });
         current.game = game;
         watchScenes(game);
+        guardTrace(current, () => { current.trace = PSTrace.create(game); });
       }
       sampleHp(current);
+      if (PS.Touch && PS.Touch.active) current.record.joystick = true; // i na dotykovém displeji jde hrát klávesami
+      writeTrace(current, trace => trace.recordStep(current.pendingSwing));
+      if (game.gameTime >= current.nextBatchAt) {
+        current.nextBatchAt = game.gameTime + HUMAN_BATCH_MS;
+        handOver(current, unfinishedRecord(current));
+      }
     });
     return skipsRunningGame;
+  }
+
+  // Předá zápis hry člověka: co přibylo ve stopě a záznam hry (dokončený, nebo dosavadní).
+  function handOver(run, record) {
+    onHumanBatch({ entries: run.trace ? run.trace.takeEntries() : [], record, isFinished: record.finished });
   }
 
   /**
@@ -845,6 +888,6 @@ window.PSBot = (function () {
     start, recordHumanGames, runFast, gameSec, takeRecord,
     isFinished: () => !!current && current.record.finished,
     /** Běží na téhle stránce zapisování her člověka? (Po novém načtení stránky ne.) */
-    isRecordingHumanGames: () => !!onHumanGameFinished,
+    isRecordingHumanGames: () => !!onHumanBatch,
   };
 })();
