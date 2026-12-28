@@ -42,7 +42,10 @@ Každý útok je jeden **archetyp** v `PS.Weapon` (`init_*`/`tick_*` podle pole 
 cone / beam / zone / lob / bounce / sweep / ricochet / orbit / slap. Profily se liší ve:
 
 - **míření** (`aim`): na nejbližšího nepřítele (lahváč na náhodného z několika nejbližších) /
-  kam je hrdina otočený / pevný vzor kolem hrdiny;
+  tam, kde útok zasáhne nejvíc nepřátel (blití; boss váží víc, `crowdAimBossWeight`) / na
+  nejodolnějšího nepřítele na dosah (pivo) / pevný vzor kolem hrdiny. Hráč nemíří nikdy. Blití
+  a pivo bez nepřátel na dosah míří na nejbližšího do `aimRange`; když není ani ten, míří útok
+  tam, kam hrdina naposledy šel;
 - **DMG/CD profilu**: od „nuke" s dlouhým cooldownem (lahváč) po rychlopalbu (vajgly);
 - **multi-target**: pierce, odrazy mezi nepřáteli, neomezené AoE, ricochet, limit cílů;
 - **control**: knockback síly 0–4 (pole `knockback`), stun, slow, DoT.

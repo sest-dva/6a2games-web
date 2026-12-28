@@ -1,6 +1,7 @@
 // Party Survivors: cesta z menu do hry, zadání jména, pauza a nastavení z ní, výběr vylepšení,
 // Runda panclů a šipka k ní, barva zasažených nepřátel, ring kolem bosse a útoky bossů, útoky
-// hrdiny (zpomalení, dým, vajgly, chcaní, lahváč), žebříček, smrt, celá obrazovka a výzva k otočení.
+// hrdiny (zpomalení, dým, vajgly, chcaní, lahváč, míření blití a piva), žebříček, smrt, celá
+// obrazovka a výzva k otočení.
 // Co se děje ve hře, čtou testy přímo ze scén Phaseru (window.__psGame).
 'use strict';
 /* global window, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
@@ -56,6 +57,13 @@ const STEEP_ATTACK = 'list';      // útok se strmějším růstem poškození n
 const DOUBLE_BEAM = { attack: 'chcani', perk: 'dvojity' };
 // vzdálenosti nepřátel od hrdiny: tři na dosah proudu a jeden mimo něj, ale pořád v dosahu míření
 const BEAM_TARGET = { nearPx: 50, behindNearPx: 60, otherSidePx: 70, outOfReachPx: 300 };
+const CROWD_ATTACK = 'bliti';     // míří tam, kde zasáhne nejvíc nepřátel
+const TOUGHEST_ATTACK = 'pivo';   // míří na nejodolnějšího nepřítele v dosahu
+// Vzdálenosti nepřátel od hrdiny: blízký a o kus vzdálenější (oba na dosah obou útoků; členové
+// shluku stojí spreadPx od sebe) a nepřítel mimo dosah útoku, ale pořád v dosahu míření. Hrdina
+// po startu kouká doprava, proto správný cíl stojí v testech vlevo — míření směrem chůze ho mine.
+const AIM_TARGET = { nearPx: 40, fartherPx: 70, spreadPx: 15, outOfReachPx: 300 };
+const AIM_TOLERANCE = 0.01;       // radiány — o tolik se směr útoku smí lišit od směru na nepřítele
 const BOTTLE_ATTACK = 'lahvac';
 const BOTTLE_THROW_PX = 200;
 const SLOW_MOTION = 0.25;         // animace čtyřikrát pomaleji = čtyřikrát víc snímků na jeden let
@@ -219,6 +227,45 @@ async function countBeamsOfDoubleShot(page, enemies) {
     weapon.update(0);
     return game.zones.length - puddlesBefore;
   }, { perk: DOUBLE_BEAM.perk, placed: enemies });
+}
+
+// Hrdina s daným útokem jednou zaútočí na rozestavěné nepřátele (dx, dy = poloha vůči hrdinovi;
+// položka s `boss` místo síly je první boss hry). Vrací, na kterého z nich útok zamířil (pořadí
+// v `enemies`, −1 = na žádného) a kteří přišli o životy.
+async function aimAttackAt(page, attackId, enemies) {
+  await startGame(page, attackId);
+  await removeAllEnemies(page);
+  return page.evaluate(({ placed, tolerance }) => {
+    const game = window.__psGame.scene.getScene('Game');
+    const weapon = game.weapons[0], player = game.player;
+
+    // rozestavení
+    const spawned = placed.map(({ dx, dy = 0, strength, boss = false }) => {
+      const x = player.x + dx, y = player.y + dy;
+      if (!boss) return game.spawner.spawnEnemyAt(strength, x, y);
+      // boss musí být v seznamu první: jeho příchod promění nepřátele, kteří už na mapě jsou,
+      // ve zeď ringu, a tu míření přehlíží
+      game.startBossFight(player.x, player.y);
+      game.spawner.placeBoss(PS.BOSSES[0], 1, PS.BALANCE.bossStrengthStep);
+      return game.bossFight.boss.setPosition(x, y);
+    });
+
+    // směr útoku se čte z jeho efektu (kužel blití, vlna piva) — tam ho vidí hráč
+    let attackDir = null;
+    for (const effect of ['fxVomit', 'fxBeerSweep']) {
+      const draw = game[effect].bind(game);
+      game[effect] = (dir, ...rest) => { attackDir = dir; draw(dir, ...rest); };
+    }
+
+    // útok
+    weapon.tickAcc = weapon.cooldownAcc = Infinity; // nabitý útok zaútočí hned
+    weapon.update(0);
+
+    // vyhodnocení
+    const dirTo = enemy => Phaser.Math.Angle.Between(player.x, player.y, enemy.x, enemy.y);
+    const isAimedAt = enemy => attackDir !== null && Math.abs(Phaser.Math.Angle.Wrap(dirTo(enemy) - attackDir)) < tolerance;
+    return { aimedAt: spawned.findIndex(isAimedAt), hit: spawned.map(enemy => enemy.hp < enemy.maxHp) };
+  }, { placed: enemies, tolerance: AIM_TOLERANCE });
 }
 
 // Hrdina hodí lahváč vodorovně; animace běží zpomaleně, takže na let připadne víc snímků
@@ -673,6 +720,48 @@ describe('Party Survivors', { concurrency: 2 }, () => {
 
     assert.equal(beams, 2);
   });
+
+  browserTest('blití míří do největšího davu, ne na nejbližšího nepřítele', ON_PC, async page => {
+    const { aimedAt, hit } = await aimAttackAt(page, CROWD_ATTACK, [
+      { dx: AIM_TARGET.nearPx, strength: LEVEL_2_STRENGTH },
+      { dx: -AIM_TARGET.fartherPx, dy: -AIM_TARGET.spreadPx, strength: LEVEL_2_STRENGTH },
+      { dx: -AIM_TARGET.fartherPx, strength: LEVEL_2_STRENGTH },
+      { dx: -AIM_TARGET.fartherPx, dy: AIM_TARGET.spreadPx, strength: LEVEL_2_STRENGTH },
+    ]);
+
+    // Míří na prostředního ze shluku: směr na kteréhokoli z těch tří zasáhne všechny tři
+    // a při shodě vyhrává ten nejbližší.
+    assert.deepEqual({ aimedAt, hit }, { aimedAt: 2, hit: [false, true, true, true] });
+  });
+
+  browserTest('blití míří na bosse, i když je jinde o jednoho obyčejného nepřítele víc', ON_PC, async page => {
+    const { aimedAt, hit } = await aimAttackAt(page, CROWD_ATTACK, [
+      { dx: -AIM_TARGET.fartherPx, boss: true },
+      { dx: AIM_TARGET.fartherPx, dy: -AIM_TARGET.spreadPx, strength: LEVEL_2_STRENGTH },
+      { dx: AIM_TARGET.fartherPx, dy: AIM_TARGET.spreadPx, strength: LEVEL_2_STRENGTH },
+    ]);
+
+    assert.deepEqual({ aimedAt, hit }, { aimedAt: 0, hit: [true, false, false] });
+  });
+
+  browserTest('pivo máchne po nejodolnějším nepříteli v dosahu, ne po nejbližším', ON_PC, async page => {
+    const { aimedAt, hit } = await aimAttackAt(page, TOUGHEST_ATTACK, [
+      { dx: AIM_TARGET.nearPx, strength: LEVEL_1_STRENGTH },
+      { dx: -AIM_TARGET.fartherPx, strength: LEVEL_2_STRENGTH },
+    ]);
+
+    assert.deepEqual({ aimedAt, hit }, { aimedAt: 1, hit: [false, true] });
+  });
+
+  for (const attack of [CROWD_ATTACK, TOUGHEST_ATTACK]) {
+    browserTest(`útok ${attack} bez nepřátel v dosahu míří na nejbližšího nepřítele`, ON_PC, async page => {
+      const { aimedAt, hit } = await aimAttackAt(page, attack, [
+        { dx: -AIM_TARGET.outOfReachPx, strength: LEVEL_2_STRENGTH },
+      ]);
+
+      assert.deepEqual({ aimedAt, hit }, { aimedAt: 0, hit: [false] });
+    });
+  }
 
   browserTest('lahváč se mezi čtvrtinou a polovinou letu otočí o čtvrt otáčky, i když na let připadne víc snímků', ON_PC, async page => {
     await startGame(page, BOTTLE_ATTACK);

@@ -264,7 +264,8 @@ window.GameScene = class GameScene extends Phaser.Scene {
     return { x: (right ? 1 : 0) - (left ? 1 : 0), y: (down ? 1 : 0) - (up ? 1 : 0) };
   }
 
-  // směr, kam je hrdina otočený (poslední směr pohybu) — útoky s aim: 'facing'
+  // směr, kam je hrdina otočený (poslední směr pohybu) — tam míří útok, když není nikdo ani
+  // v dosahu míření (aimRange)
   facingDir() {
     return Math.atan2(this.facing.y, this.facing.x);
   }
@@ -272,8 +273,42 @@ window.GameScene = class GameScene extends Phaser.Scene {
   // nejbližší nepřítel, jinak směr pohledu — útoky s aim: 'nearest'
   aimDir() {
     const target = this.nearestEnemy(PS.BALANCE.aimRange);
-    if (target) return Phaser.Math.Angle.Between(this.player.x, this.player.y, target.x, target.y);
+    if (target) return this.dirTo(target);
     return this.facingDir();
+  }
+
+  // Směr, kterým výseč (půlúhel halfAngle, dosah range) zasáhne nejvíc nepřátel — útoky
+  // s aim: 'crowd'. Vybírá jen ze směrů přímo na jednotlivé nepřátele (směr mezi dvěma by mohl
+  // zasáhnout víc, na míření to stačí). Boss se počítá za víc nepřátel (crowdAimBossWeight);
+  // při shodě vyhrává směr na bližšího. Bez nepřátel na dosah míří jako aimDir.
+  crowdDir(halfAngle, range) {
+    let bestDir = null, bestWeight = 0;
+    for (const enemy of this.enemiesInReach(range)) {
+      const dir = this.dirTo(enemy);
+      const weight = this.enemiesInCone(dir, halfAngle, range)
+        .reduce((sum, hit) => sum + (hit.isBoss ? PS.BALANCE.crowdAimBossWeight : 1), 0);
+      if (weight > bestWeight) { bestWeight = weight; bestDir = dir; }
+    }
+    return bestDir === null ? this.aimDir() : bestDir;
+  }
+
+  // Směr na nejodolnějšího nepřítele na dosah (nejvíc životů při plném zdraví — boss jich má
+  // nejvíc) — útoky s aim: 'toughest'. Při shodě na bližšího; bez nepřátel na dosah jako aimDir.
+  toughestDir(range) {
+    let toughest = null;
+    for (const enemy of this.enemiesInReach(range)) {
+      if (!toughest || enemy.maxHp > toughest.maxHp) toughest = enemy;
+    }
+    return toughest ? this.dirTo(toughest) : this.aimDir();
+  }
+
+  // nepřátelé, na které útok s daným dosahem od hrdiny dosáhne, od nejbližšího
+  enemiesInReach(range) {
+    return this.nearestEnemies(range + PS.BALANCE.enemyHitPad.reach, Infinity);
+  }
+
+  dirTo(enemy) {
+    return Phaser.Math.Angle.Between(this.player.x, this.player.y, enemy.x, enemy.y);
   }
 
   // ---------- pohyb nepřátel ----------

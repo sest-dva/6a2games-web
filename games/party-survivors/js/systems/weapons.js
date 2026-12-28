@@ -1,6 +1,6 @@
 // ============================================================
 // Zbraně — 9 archetypů útoků, každý s jiným profilem (VS styl)
-//   míření: facingDir (kam je hrdina otočený) / aimDir (nejbližší) / pevný vzor
+//   míření: aimDir (nejbližší) / crowdDir (největší dav) / toughestDir (nejodolnější) / pevný vzor
 //   profily: nuke × rychlopalba, pierce × odrazy × AoE, knockback/stun/slow
 // Každá zbraň: level (strop weaponMaxLevel, +DMG za level), perky, cooldown.
 // Zbraň rozhoduje JEN kdy a kam útok míří a co zasáhne. Geometrii zásahů
@@ -73,8 +73,8 @@ PS.Weapon = class Weapon {
 
   update(dt) { this['tick_' + this.def.archetype](dt); }
 
-  // ============ blití — trvalá rychlopalba ve směru chůze s DoT (Rashid) ============
-  // Plynulý proud bez cooldownu: každý `tick` chrlí kužel tam, kam hrdina jde.
+  // ============ blití — trvalá rychlopalba do davu s DoT (Rashid) ============
+  // Plynulý proud bez cooldownu: každý `tick` chrlí kužel tam, kde zasáhne nejvíc nepřátel.
   // Interval zkracuje perk 'davka' (hustší proud) i zkrácení cooldownů (cdMult).
   tick_cone(dt) {
     const s = this.scene, def = this.def;
@@ -82,9 +82,9 @@ PS.Weapon = class Weapon {
     const interval = def.tick * s.stats.cdMult * Math.pow(this.perkValue('davka'), this.perk('davka'));
     if (this.tickAcc < interval) return;
     this.tickAcc = 0;
-    const dir = s.facingDir(); // proud míří, kam je hrdina otočený
     const range = this.area(def.range);
     const half = Phaser.Math.DegToRad((def.angle + this.perkBonus('kuzel')) / 2);
+    const dir = s.crowdDir(half, range);
     s.enemiesInCone(dir, half, range).forEach(e =>
       s.dealDamage(e, this.dmg(), { dot: { dps: def.dot.dps, dur: def.dot.dur }, source: this.id }));
     s.fxVomit(dir, half, range);
@@ -227,12 +227,12 @@ PS.Weapon = class Weapon {
     });
   }
 
-  // ============ rozlejvání piva — těžký sweep ve směru pohledu (eXtreme) ============
+  // ============ rozlejvání piva — těžký sweep po nejodolnějším nepříteli (eXtreme) ============
   tick_sweep(dt) {
     if (!this.cooldownReady(dt)) return;
-    const dir = this.scene.facingDir(); // máchne kam je hrdina otočený — i naprázdno
+    const dir = this.scene.toughestDir(this.area(this.def.range)); // máchne i naprázdno
     this.swingPint(dir);
-    if (this.perk('dozadu')) this.swingPint(dir + Math.PI); // kryje i záda
+    if (this.perk('dozadu')) this.swingPint(dir + Math.PI); // kryje i opačnou stranu
   }
   // jedno máchnutí půllitrem: zásah do oblouku + kaluž ve směru máchnutí
   swingPint(dir) {

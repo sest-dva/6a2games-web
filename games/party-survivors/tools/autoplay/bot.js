@@ -75,8 +75,6 @@ window.PSBot = (function () {
     slap: attack => attack.range, bounce: attack => attack.range, lob: attack => attack.targetRange,
     ricochet: attack => attack.box, orbit: attack => attack.r + attack.hitR, zone: attack => attack.r,
   };
-  // útoky, které míří směrem chůze — zasáhnou jen to, k čemu je hráč natočený
-  const FACING_ARCHETYPES = ['cone', 'sweep'];
 
   // ---------- Zrychlený běh ----------
   const FAST_STEP_MS = 1000 / 60;      // pevný krok hry
@@ -267,8 +265,7 @@ window.PSBot = (function () {
   function scoreDirection(situation, direction, lastDirection) {
     const { game, profile } = situation;
     const { danger, x, y } = predictDanger(situation, direction);
-    const facing = direction || game.facing;
-    const gain = pickupGain(situation.pickups, game.player, x, y) + engageGain(situation, x, y, facing)
+    const gain = pickupGain(situation.pickups, game.player, x, y) + engageGain(situation, x, y)
       + orbitGain(situation, direction, lastDirection);
     const keepsCourse = direction && lastDirection
       ? (direction.x * lastDirection.x + direction.y * lastDirection.y) * WEIGHT.inertia : 0;
@@ -460,37 +457,32 @@ window.PSBot = (function () {
   }
 
   // ---------- Držení nepřátel v dosahu útoků ----------
-  // Dosah, natočení a síla každého útoku — všechno jen odhad, ne přepis výpočtů hry.
+  // Dosah a síla každého útoku — všechno jen odhad, ne přepis výpočtů hry. Žádný útok nezávisí
+  // na natočení hráče; stačí mít nepřátele na dosah.
   // Síla (jeden zásah za dobu nabití) nepočítá opakované zásahy zón a oběžnic ani výbuch a střepy
   // lahváče, takže tyhle útoky podhodnocuje; podle síly se vybírá útok, na jehož dostřel se hráč
-  // drží. Dosah bere u všech útoků stejnou rezervu na tělo nepřítele a plochu násobí celou; úhel
-  // nepočítá perky, které útok rozšiřují.
+  // drží. Dosah bere u všech útoků stejnou rezervu na tělo nepřítele a plochu násobí celou.
   function weaponReaches(game) {
     return game.weapons.map(weapon => {
       const attack = weapon.def;
       const period = attack.cd || attack.tick || attack.rehit || 1;
       return {
         reach: REACH[attack.archetype](attack) * game.stats.areaMult + PS.BALANCE.enemyHitPad.radius,
-        halfAngle: FACING_ARCHETYPES.includes(attack.archetype) ? Phaser.Math.DegToRad(attack.angle / 2) : null,
         power: weapon.dmg() / period,
       };
     });
   }
 
-  // podíl síly útoků, která by z dané polohy a natočení zasáhla (0–1), krát váha
-  function engageGain(situation, x, y, facing) {
+  // podíl síly útoků, která by z dané polohy zasáhla (0–1), krát váha
+  function engageGain(situation, x, y) {
     const targets = situation.threats.filter(threat => !threat.isWall);
     if (!targets.length) return 0;
     const wanted = Math.min(ENGAGE_FULL_COUNT, targets.length); // na víc cílů, než kolik jich je, se nečeká
-    const facingAngle = Math.atan2(facing.y, facing.x);
     let reached = 0, total = 0;
     for (const weapon of situation.weapons) {
       let inReach = 0;
       for (const target of targets) {
-        const dx = target.x - x, dy = target.y - y;
-        if (Math.hypot(dx, dy) > weapon.reach) continue;
-        if (weapon.halfAngle !== null
-          && Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - facingAngle)) > weapon.halfAngle) continue;
+        if (Math.hypot(target.x - x, target.y - y) > weapon.reach) continue;
         if (++inReach >= wanted) break;
       }
       reached += weapon.power * inReach / wanted;

@@ -99,11 +99,14 @@ PS.HEROES = [
 
 // ---------- Útoky — rebalanc ve stylu Vampire Survivors ----------
 // Každý útok má unikátní profil. Osy různorodosti:
-//   aim:   'facing'  = míří kam je hrdina otočený (blití, pivo)
-//          'nearest' = míří na nejbližšího nepřítele (chcaní, vajgly, list);
-//                      lahváč = náhodný z několika nejbližších (auto-cíl)
-//          'self'    = vzor kolem hrdiny (tagování, dým, panáky); první
-//                      obláček dýmu přitom vyrazí k nejbližšímu
+//   aim:   'nearest'  = míří na nejbližšího nepřítele (chcaní, vajgly, list);
+//                       lahváč = náhodný z několika nejbližších (auto-cíl)
+//          'crowd'    = míří tam, kde zasáhne nejvíc nepřátel (blití)
+//          'toughest' = míří na nejodolnějšího nepřítele v dosahu (pivo)
+//          'self'     = vzor kolem hrdiny (tagování, dým, panáky); první
+//                       obláček dýmu přitom vyrazí k nejbližšímu
+//          Blití a pivo bez nepřátel na dosah míří na nejbližšího do aimRange; když není
+//          ani ten, míří útok tam, kam hrdina naposledy šel.
 //   DMG/CD profil: nuke (lahváč: velký zásah, dlouhý cooldown) … rychlopalba (vajgly)
 //   multi-target:  pierce (chcaní) / odrazy mezi nepřáteli (vajgly) /
 //                  neomezené AoE (blití, pivo, dým) / limit cílů (list)
@@ -116,9 +119,9 @@ PS.HEROES = [
 // je beze změny. Při ladění drž poměr rychlost:vzdálenost.
 PS.ATTACKS = {
   bliti: {
-    name: 'blití', archetype: 'cone', aim: 'facing',
-    anim: 'nepřetržitý zelený proud chrlený směrem chůze hrdiny',
-    desc: 'Nepřetržitý proud blitek ve směru chůze. Slabší jednotlivý zásah, ale zasažené navíc otravuje (poškození v čase). Rychlopalba na blízko ve směru chůze.',
+    name: 'blití', archetype: 'cone', aim: 'crowd',
+    anim: 'nepřetržitý zelený proud chrlený tam, kde je nejvíc nepřátel',
+    desc: 'Nepřetržitý proud blitek do největšího davu na dosah. Slabší jednotlivý zásah, ale zasažené navíc otravuje (poškození v čase). Rychlopalba na blízko.',
     // TRVALÝ proud (žádný cd/duration): tiká každých `tick` s. Laděno na ~medián
     // přes tools/balance-sim.js (plynulý proud má vyšší uptime → per-tik DMG nízký).
     dmg: 6, tick: 0.32, angle: 62, range: 95,
@@ -168,9 +171,9 @@ PS.ATTACKS = {
     secondSpread: 0.45,  // rad — perk „dvojité plivnutí" bez druhého cíle: odchylka od směru pohledu
   },
   pivo: {
-    name: 'rozlejvání piva', archetype: 'sweep', aim: 'facing',
-    anim: 'pohnutí půllitrem plného piva směrem od hrdiny a jeho vylití',
-    desc: 'Těžké máchnutí ve směru pohledu: široký oblouk, vysoký DMG a odhoz. Kaluž zpomaluje.',
+    name: 'rozlejvání piva', archetype: 'sweep', aim: 'toughest',
+    anim: 'pohnutí půllitrem plného piva směrem k nejodolnějšímu nepříteli a jeho vylití',
+    desc: 'Těžké máchnutí po nejodolnějším nepříteli na dosah: široký oblouk, vysoký DMG a odhoz. Kaluž zpomaluje.',
     // Anti-AFK: ani s perky „dozadu" + „šířka" nesmí vzniknout neprůchodná 360°
     // zeď s odhozem — proto užší oblouk, jen střední odhoz a delší CD.
     dmg: 23, cd: 1.7, angle: 120, range: 105, pierce: Infinity,
@@ -233,7 +236,7 @@ PS.WEAPON_PERKS = {
     { id: 'dvojite', name: 'dvojité plivnutí', cap: 1,           desc: 'Plivne 2 vajgly najednou, každý na jiný cíl.' },
   ],
   pivo: [
-    { id: 'dozadu', name: 'máchnutí dozadu', cap: 1,            desc: 'Druhé máchnutí pokryje i prostor za hrdinou.' },
+    { id: 'dozadu', name: 'máchnutí dozadu', cap: 1,            desc: 'Druhé máchnutí pokryje i opačnou stranu.' },
     { id: 'sirka',  name: 'širší oblouk',    cap: 2, value: 15, desc: 'Oblouk máchnutí je o 15° širší.' }, // ° navíc
   ],
   dym: [
@@ -345,8 +348,12 @@ PS.BALANCE = {
   // i klíčky). Runda panclů se sebere blíž než rundaR.
   pickup: { gemR: 26, pullSpeed: 240, magnetKeyPullSpeed: 380, rundaR: 38 },
 
-  // Útoky mířící na nejbližšího hledají cíl do aimRange; dál míří kam je hrdina otočený
+  // Útoky mířící na nejbližšího (a blití s pivem, když nemají nikoho na dosah) hledají cíl
+  // do aimRange; dál míří kam je hrdina otočený
   aimRange: 560,
+  // Útok mířící do největšího davu počítá bosse za tolik obyčejných nepřátel — ať ho kvůli
+  // pár nepřátelům opodál nenechá být
+  crowdAimBossWeight: 3,
 
   // Prostorové dotazy útoků počítají s tělem nepřítele: k poloměru kruhu
   // a polovině šířky paprsku se přičte `radius`, k dosahu kužele a paprsku `reach`.

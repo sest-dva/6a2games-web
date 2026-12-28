@@ -18,7 +18,7 @@ window.HelpScene = class HelpScene extends Phaser.Scene {
       ['POHYB', PS.COLORS.cyan,
         `Pohybuj se klávesami ${PS.Keys.label(keys.up)} / ${PS.Keys.label(keys.left)} / ${PS.Keys.label(keys.down)} / ${PS.Keys.label(keys.right)} (změna v nastavení).\nŠipky fungují vždy. Pauza: ${PS.Keys.label(keys.pause)}.`],
       ['ÚTOKY', PS.COLORS.green,
-        'Hrdina útočí automaticky, ty jen manévruješ. Některé útoky\nmíří na nejbližšího nepřítele, jiné kam je hrdina otočený.'],
+        'Hrdina útočí i míří automaticky, ty jen manévruješ. Každý útok\nmíří po svém: na nejbližšího, do davu nebo po nejsilnějším.'],
       ['XP A LEVELY', PS.COLORS.purple,
         'Z nepřátel padají XP gemy. Sbírej je — při novém levelu\nsi vybereš jedno ze tří vylepšení nebo nový útok.'],
       ['KLÍČKY (POWERUPY)', PS.COLORS.orange,
