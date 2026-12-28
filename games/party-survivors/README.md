@@ -91,7 +91,6 @@ Node skripty v `tools/` (spouštět ze složky hry, ne z kořene repa); herní d
 
 | Příkaz | K čemu |
 |---|---|
-| `node tools/balance-sim.js` | headless simulátor efektivního DPS útoků (3 scénáře) — viz balancování v `CLAUDE.md` |
 | `node tools/spawn-curve.js` | křivka tlaku spawnu v čase |
 | `node tools/build-wording.js` | export **všech** herních textů do `wording.xlsx` |
 | `node tools/read-wording.js [--json]` | vypíše řádky `wording.xlsx` s vyplněným sloupcem „Nový text" (úpravy k zapracování) |

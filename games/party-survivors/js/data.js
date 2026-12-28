@@ -122,8 +122,8 @@ PS.ATTACKS = {
     name: 'blití', archetype: 'cone', aim: 'crowd',
     anim: 'nepřetržitý zelený proud chrlený tam, kde je nejvíc nepřátel',
     desc: 'Nepřetržitý proud blitek do největšího davu na dosah. Slabší jednotlivý zásah, ale zasažené navíc otravuje (poškození v čase). Rychlopalba na blízko.',
-    // TRVALÝ proud (žádný cd/duration): tiká každých `tick` s. Laděno na ~medián
-    // přes tools/balance-sim.js (plynulý proud má vyšší uptime → per-tik DMG nízký).
+    // TRVALÝ proud (žádný cd/duration): tiká každých `tick` s. Plynulý proud zasahuje
+    // skoro pořád, proto je poškození jednoho tiku nízké.
     dmg: 6, tick: 0.32, angle: 62, range: 95,
     dot: { dps: 4, dur: 2.5 }, knockback: 0, pierce: Infinity,
   },
@@ -186,8 +186,8 @@ PS.ATTACKS = {
     desc: 'Obláček dýmu se převaluje v poli kolem hrdiny, odráží se od neviditelných stěn a dusí každého, kým prostoupí. Za sebou nechává zpomalující clonu.',
     // Pomalý valivý obláček (ne střela) + slow stopa (trail v GameScene
     // .updateProjectiles): část DPS nahrazuje utilita clony.
-    // hitR čte jen tools/balance-sim.js — ve hře obláček zasahuje svým fyzikálním tělem
-    dmg: 9, cd: 1.8, speed: 200, life: 2.4, box: 115, hitR: 13, rehit: 0.55,
+    // obláček zasahuje svým fyzikálním tělem (GameScene.updateProjectiles)
+    dmg: 9, cd: 1.8, speed: 200, life: 2.4, box: 115, rehit: 0.55,
     slow: { pct: 0.2, dur: 0.5 }, knockback: 0,
     trail: { every: 0.25, r: 26, slow: 0.25, dur: 1.6 }, // zpomalující clona za obláčkem
   },
