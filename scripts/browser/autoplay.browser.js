@@ -10,7 +10,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 const {
-  RECORDER_BACK_MESSAGE, SAVED_MESSAGE_START, WRITE_FAILED_MESSAGE_START, openRecordedGame, watchWindow, writeWaitingGames,
+  RECORDER_BACK_MESSAGE, RUNNING_GAME_SKIPPED_MESSAGE, SAVED_MESSAGE_START, WRITE_FAILED_MESSAGE_START,
+  openRecordedGame, watchWindow, writeWaitingGames,
 } = require('../../games/party-survivors/tools/autoplay/play');
 const { GAME_PATH, playGame, startBot } = require('../../games/party-survivors/tools/autoplay/run');
 const { browserTest, sharedSite } = require('./browser-test');
@@ -222,6 +223,27 @@ describe('zkušební okno', { concurrency: 3, timeout: TEST_TIMEOUT_MS }, () => 
       assert.ok(games.every(game => game.patch.startsWith(`${PATCH_FILE}@`)), 'hry nesou jméno úpravy dat');
       assert.notEqual(games[0].patch, games[1].patch, 'změněná úprava dat má v záznamu jiný otisk');
     }, { patch: hpPatch(PATCHED_HP[0]) });
+  });
+
+  // Po novém načtení stránky se zapisovač a úprava dat vracejí s malým zpožděním. Hra rozehraná
+  // v té mezeře mohla začít bez úpravy dat a chybí jí začátek záznamu.
+  test('hra rozehraná dřív, než se po novém načtení stránky vrátil zapisovač, se nezapíše — další už ano', async () => {
+    await withRecordedGame(async ({ recorded, page, messages, outFile }) => {
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => window.__psGame && window.__psGame.scene.isActive('Menu'));
+      await startHumanGame(page, FIRST_HERO);
+      const watching = watchWindow(recorded, { pollMs: FAST_POLL_MS });
+      await waitForMessages(messages, RUNNING_GAME_SKIPPED_MESSAGE);
+      await hitPlayer(page, DEADLY_HIT);
+
+      await startHumanGame(page, SECOND_HERO);
+      await hitPlayer(page, DEADLY_HIT);
+      await waitForMessages(messages, SAVED_MESSAGE_START);
+      await page.close();
+
+      assert.equal(await watching, 1);
+      assert.deepEqual(readSavedGames(outFile).map(game => game.heroId), [SECOND_HERO]);
+    });
   });
 
   test('vzdaná hra se zapíše jako vzdaná — ani v souboji s bossem ne jako smrt v něm', async () => {

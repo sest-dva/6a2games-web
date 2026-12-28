@@ -77,7 +77,7 @@ const { formatTime, parseResults } = require('./report');
  * Stránka hry, jak ji vidí funkce posílané do prohlížeče: hra z main.js a hráč vložený z bot.js.
  * @typedef {{ start(options: BotOptions): void, runFast(maxSteps: number): boolean,
  *   isFinished(): boolean, gameSec(): number, takeRecord(): BotRecord,
- *   recordHumanGames(onFinished: (record: HumanRecord) => void): void,
+ *   recordHumanGames(onFinished: (record: HumanRecord) => void): boolean,
  *   isRecordingHumanGames(): boolean }} PSBot
  * @typedef {typeof window & { PSBot: PSBot, __psGame: any }} GamePage
  */

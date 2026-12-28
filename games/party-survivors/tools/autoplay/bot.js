@@ -776,15 +776,22 @@ window.PSBot = (function () {
    * Zkušební okno: hraje člověk a tenhle skript jen zapisuje průběh každé hry, kterou člověk
    * rozehraje — stejný záznam jako u automatu, šikovnost a strategie 'human'. Hru nespouští ani
    * neřídí a náhodu, hodiny a zvuk nechává být. Záznam každé dohrané nebo vzdané hry předá
-   * `onFinished` hned, jak hra skončí.
+   * `onFinished` hned, jak hra skončí. Hru, která už běží, nezapisuje a vrátí o tom true: chyběl
+   * by jí začátek a mohla začít ještě bez úpravy dat (po novém načtení stránky se zapisování
+   * vrací s malým zpožděním).
    */
   function recordHumanGames(onFinished) {
     const phaserGame = window.__psGame;
+    const isInGame = () => phaserGame.scene.isActive('HUD');
     onHumanGameFinished = onFinished;
+    let skipsRunningGame = isInGame();
     phaserGame.events.on(Phaser.Core.Events.PRE_STEP, () => {
-      if (!phaserGame.scene.isActive('HUD')) return; // mimo hru (menu, konec hry)
+      if (!isInGame()) { // menu, konec hry
+        skipsRunningGame = false;
+        return;
+      }
       const game = phaserGame.scene.getScene('Game');
-      if (game.isGameOver) return;                   // dohraná hra, HUD se teprve zavírá
+      if (game.isGameOver || skipsRunningGame) return; // dohraná hra, HUD se teprve zavírá
       if (!recordingRun()) {
         current = newRun({ heroId: game.hero.id, skill: HUMAN, policy: HUMAN, joystick: false, seed: null, trace: false, realtime: true });
         current.game = game;
@@ -792,6 +799,7 @@ window.PSBot = (function () {
       }
       sampleHp(current);
     });
+    return skipsRunningGame;
   }
 
   /**

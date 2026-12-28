@@ -47,6 +47,7 @@ const MAX_FAILED_POLLS = 5;                  // tolikrát po sobě smí kontrola
 const WINDOW_DEVICE = { viewport: null };    // záložka bez pevné velikosti: hra vyplní okno, jak ho má člověk roztažené
 const SAVE_GAME_BINDING = 'psSaveHumanGame'; // funkce ve stránce, kterou zapisovač předává dohranou hru skriptu
 const RECORDER_BACK_MESSAGE = 'Hra se načetla znovu — zapisování pokračuje.';
+const RUNNING_GAME_SKIPPED_MESSAGE = 'Rozehraná hra se nezapíše — začala dřív, než se zapisování vrátilo. Další už ano.';
 const SAVED_MESSAGE_START = 'Uloženo:';
 const WRITE_FAILED_MESSAGE_START = 'Hru se nepodařilo zapsat';
 
@@ -54,7 +55,8 @@ const WRITE_FAILED_MESSAGE_START = 'Hru se nepodařilo zapsat';
 /**
  * Pustí ve stránce hry zapisovač her člověka (a úpravu dat), pokud v ní ještě neběží. Po novém
  * načtení stránky — F5, návrat z rozcestníku — je potřeba znovu; hra i úprava dat se mezitím
- * na disku mohly změnit, proto se znovu určí i podoba hry. Vrací, jestli zapisovač pouštěl.
+ * na disku mohly změnit, proto se znovu určí i podoba hry. Hru, kterou člověk mezitím stihl
+ * rozehrát, zapisovač přeskočí a okno to ohlásí. Vrací, jestli zapisovač pouštěl.
  * @param {RecordedWindow} recorded
  */
 async function ensureRecorder(recorded) {
@@ -73,10 +75,11 @@ async function ensureRecorder(recorded) {
   const patchBytes = patchFile ? fs.readFileSync(patchFile) : null;
   recorded.variant = { commit: gameVersion(), patch: patchFile && patchBytes ? patchLabel(patchFile, patchBytes) : null };
   await injectBot(page, patchBytes ? patchBytes.toString('utf8') : undefined);
-  await page.evaluate(binding => {
+  const skipsRunningGame = await page.evaluate(binding => {
     const gamePage = /** @type {any} */ (window);
-    gamePage.PSBot.recordHumanGames((/** @type {HumanRecord} */ record) => gamePage[binding](record));
+    return gamePage.PSBot.recordHumanGames((/** @type {HumanRecord} */ record) => gamePage[binding](record));
   }, SAVE_GAME_BINDING);
+  if (skipsRunningGame) recorded.log(RUNNING_GAME_SKIPPED_MESSAGE);
   return true;
 }
 
@@ -217,5 +220,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  RECORDER_BACK_MESSAGE, SAVED_MESSAGE_START, WRITE_FAILED_MESSAGE_START, openRecordedGame, watchWindow, writeWaitingGames,
+  RECORDER_BACK_MESSAGE, RUNNING_GAME_SKIPPED_MESSAGE, SAVED_MESSAGE_START, WRITE_FAILED_MESSAGE_START,
+  openRecordedGame, watchWindow, writeWaitingGames,
 };
