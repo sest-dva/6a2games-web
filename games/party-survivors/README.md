@@ -77,8 +77,8 @@ Pravidla, která platí u každé změny (pořadí skriptů, `window.PS`, čísl
    souboru.
 2. **Žádné externí assety.** Nový hrdina nebo nepřítel = záznam v `figure-looks.js` (snímky
    i animace z něj udělá `BootScene`; bez něj hra nenaběhne). Jiná nová grafika = další `make*()`
-   metoda v `BootScene`, kreslí se do Canvas textury (`canvasTex(key, w, h, (ctx) => …)`) se
-   sdílenými helpery `litEdge`, `vGrad`, `groundShadow`, `rr`. Nový zvuk = další metoda
+   metoda v `BootScene`, kreslí se do Canvas textury (`canvasTex(key, w, h, (ctx) => …)`) s pomůckami
+   z `PS.Figures.tools` a `fillRoundRect`. Nový zvuk = další metoda
    v `PS.Audio` (oscilátory).
 3. **Výkon je first-class** (cíl 60 FPS při plném davu): object pooling přes Phaser groupy
    s `maxSize`, strop živých nepřátel, slučování XP gemů, pool plovoucích čísel poškození,
