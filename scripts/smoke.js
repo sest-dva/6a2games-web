@@ -24,7 +24,7 @@ const { MOBILE_LANDSCAPE, PC, openSite, openTab } = require('./browser/site');
 const { ROOT } = require('./lib/repo-files');
 
 const SETTLE_MS = 1000;           // po načtení: doběhnou úvodní animace a časovače
-const HUB_PLAY_MS = 1000;         // rozcestník: jak dlouho zní swell po najetí na položku
+const HUB_PLAY_MS = 1000;         // rozcestník: jak dlouho běží zvuk a klip po výběru hry
 const PONG_PLAY_MS = 4000;        // Pong: jak dlouho běží zápas
 const SURVIVORS_PLAY_PER_HERO_MS = 1500; // Party Survivors: každý hrdina (jiný útok) hraje zvlášť
 
@@ -37,10 +37,10 @@ const VIEWPORTS = [
 const HUB_PAGE = {
   name: 'Rozcestník',
   path: 'index.html',
-  // Gesto zhasne úvodní překryv a rozezní ambient; najetí na položku spustí swell.
+  // Gesto rozezní zvuk; najetí na poslední hru ji vybere (tón a její klip).
   async play(page) {
     await page.mouse.click(5, 5);
-    await page.hover('.menu-item');
+    await page.hover('.menu-item:last-child');
     await page.waitForTimeout(HUB_PLAY_MS);
   },
 };

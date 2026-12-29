@@ -4,327 +4,665 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>6&amp;2 Games</title>
-  <meta name="description" content="6&amp;2 Games — retro arkádové hry přímo v prohlížeči. Zahraj si Party Survivors a 6&amp;2 Pong.">
+  <meta name="description" content="6&amp;2 Games — arkádové hry přímo v prohlížeči, na počítači i na mobilu. Zahraj si Party Survivors a 6&amp;2 Pong.">
   <link rel="icon" type="image/png" href="favicon.png">
   <!-- Náhled při sdílení odkazu (Open Graph / Twitter) -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="6&amp;2 Games">
-  <meta property="og:description" content="Retro arkádové hry přímo v prohlížeči — Party Survivors a 6&amp;2 Pong.">
+  <meta property="og:description" content="Arkádové hry přímo v prohlížeči — Party Survivors a 6&amp;2 Pong.">
   <meta property="og:url" content="https://6a2games.cz/">
   <meta property="og:image" content="https://6a2games.cz/favicon.png">
   <meta name="twitter:card" content="summary">
   <link href="vendor/fonts/fonts.css" rel="stylesheet">
   <style>
-    *,
-    *::before,
-    *::after {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
+    :root {
+      --black: #08080c;
+      --green: #00ff4c;
+      --white: #f4f6fa;
+      --edge: clamp(14px, 2.8vw, 44px);
+      --skew: -12deg;          /* šikmé panely, tlačítka a štítky */
+      --unskew: 12deg;         /* vrátí text uvnitř šikmého panelu zpět rovně */
+      --rotation-ms: 7s;       /* stránka přepíše podle ROTATION_MS ve skriptu */
     }
 
-    html,
-    body {
-      height: 100%;
-      width: 100%;
-    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body { min-height: 100%; overflow-x: clip; }
 
     body {
-      font-family: 'Press Start 2P', 'Courier New', monospace;
-      color: #fff;
-      background:
-        radial-gradient(ellipse at center, #1a0033 0%, #050010 70%, #000 100%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: clamp(40px, 8vh, 90px);
+      min-height: 100dvh;
+      position: relative;
+      background: var(--black);
+      color: var(--white);
+      font-family: 'Barlow', 'Segoe UI', sans-serif;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    /* ==== Pozadí: rastr teček, přes který pomalu přechází světlejší vlna ==== */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
       overflow: hidden;
-      position: relative;
-      padding: 24px;
-    }
-
-    /* CRT scanlines */
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      background: repeating-linear-gradient(
-        0deg,
-        rgba(0, 0, 0, 0) 0px,
-        rgba(0, 0, 0, 0) 2px,
-        rgba(0, 0, 0, 0.28) 3px,
-        rgba(0, 0, 0, 0.28) 4px
-      );
       pointer-events: none;
-      z-index: 100;
+      background: radial-gradient(60% 70% at 72% 50%, rgba(0, 255, 76, .09), transparent 70%), var(--black);
     }
 
-    /* CRT flicker */
-    body::after {
+    .backdrop::before, .backdrop::after {
       content: "";
-      position: fixed;
+      position: absolute;
       inset: 0;
-      background: rgba(120, 60, 180, 0.04);
-      pointer-events: none;
-      z-index: 101;
-      animation: flicker 0.18s infinite;
+      background-image: radial-gradient(circle, #fff 1.3px, transparent 1.7px);
+      background-size: 22px 22px;
     }
 
-    @keyframes flicker {
-      0%   { opacity: 0.28; }
-      20%  { opacity: 0.18; }
-      40%  { opacity: 0.85; }
-      55%  { opacity: 0.10; }
-      70%  { opacity: 0.66; }
-      85%  { opacity: 0.42; }
-      100% { opacity: 0.24; }
+    .backdrop::before { opacity: .07; }
+
+    .backdrop::after {
+      opacity: .34;
+      -webkit-mask-image: linear-gradient(112deg, transparent 30%, #000 50%, transparent 70%);
+      mask-image: linear-gradient(112deg, transparent 30%, #000 50%, transparent 70%);
+      -webkit-mask-size: 300% 100%;
+      mask-size: 300% 100%;
+      animation: wave 10s linear infinite;
     }
 
-    h1 {
-      font-size: clamp(1.8rem, 6vw, 4.5rem);
-      letter-spacing: 0.12em;
-      text-align: center;
-      color: #ff2bd6;
-      text-shadow:
-        0 0 6px #ff2bd6,
-        0 0 14px #ff2bd6,
-        0 0 28px #ff2bd6,
-        0 0 60px #ff00aa;
-      animation: titlePulse 2.4s ease-in-out infinite;
+    @keyframes wave {
+      from { -webkit-mask-position: 150% 0; mask-position: 150% 0; }
+      to { -webkit-mask-position: -50% 0; mask-position: -50% 0; }
+    }
+
+    /* ==== Rozložení: značka a seznam her vlevo, velká obrazovka vpravo ==== */
+    .layout {
       position: relative;
       z-index: 1;
+      min-height: 100dvh;
+      max-width: 1560px;
+      margin: 0 auto;
+      padding: var(--edge);
+      display: grid;
+      grid-template-columns: minmax(0, .8fr) minmax(0, 1.5fr);
+      grid-template-rows: auto 1fr auto;
+      gap: clamp(10px, 1.4vw, 18px) clamp(18px, 2.4vw, 36px);
     }
 
-    h1 .amp {
-      color: #ffe600;
-      text-shadow:
-        0 0 6px #ffe600,
-        0 0 14px #ffe600,
-        0 0 28px #ffaa00;
-    }
+    .brand { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: clamp(12px, 1.4vw, 20px); }
+    .picker { grid-column: 1; grid-row: 2; align-self: center; }
+    .footer { grid-column: 1; grid-row: 3; }
+    .screen { grid-column: 2; grid-row: 1 / -1; }
 
-    @keyframes titlePulse {
-      0%, 100% {
-        text-shadow:
-          0 0 6px #ff2bd6,
-          0 0 14px #ff2bd6,
-          0 0 28px #ff2bd6,
-          0 0 60px #ff00aa;
-      }
-      50% {
-        text-shadow:
-          0 0 10px #ff2bd6,
-          0 0 22px #ff2bd6,
-          0 0 44px #ff2bd6,
-          0 0 90px #ff00aa;
-      }
-    }
+    /* ==== Značka: zátka točící se jako mince, nápis a tlačítko zvuku ==== */
+    .coin { perspective: 600px; flex: none; }
 
-    nav {
-      display: flex;
-      flex-direction: column;
-      gap: 22px;
-      position: relative;
-      z-index: 1;
-    }
-
-    .menu-item {
+    .cap {
       display: block;
-      text-align: center;
-      min-width: clamp(260px, 40vw, 440px);
-      font-family: inherit;
-      font-size: clamp(0.85rem, 1.8vw, 1.3rem);
-      letter-spacing: 0.14em;
-      color: #00ffff;
-      text-decoration: none;
-      padding: 18px 28px;
-      border: 3px solid #00ffff;
-      background: rgba(0, 255, 255, 0.04);
-      text-shadow: 0 0 8px #00ffff;
-      box-shadow:
-        0 0 8px #00ffff,
-        0 0 22px rgba(0, 255, 255, 0.35),
-        inset 0 0 14px rgba(0, 255, 255, 0.15);
-      transition:
-        color 0.15s ease,
-        background 0.15s ease,
-        box-shadow 0.15s ease,
-        transform 0.15s ease;
-      position: relative;
+      width: clamp(56px, 6.6vw, 104px);
+      aspect-ratio: 1;
+      filter: drop-shadow(0 8px 22px rgba(0, 255, 76, .28));
+      animation: spin 7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotateY(360deg); } }
+
+    .wordmark {
+      font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+      font-style: italic;
+      font-weight: 800;
+      font-size: clamp(38px, 5.2vw, 86px);
+      line-height: .82;
+      letter-spacing: .01em;
+      text-transform: uppercase;
+    }
+
+    .wordmark span { display: block; }
+    .wordmark b { color: var(--green); font-weight: 800; }
+
+    #sound-toggle {
+      margin-left: auto;
+      align-self: flex-start;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      background: rgba(8, 8, 12, .6);
+      color: var(--white);
+      border: 2px solid rgba(255, 255, 255, .5);
+      transform: skewX(var(--skew));
       cursor: pointer;
     }
 
-    .menu-item .arrow {
-      position: absolute;
-      left: 10px;
-      top: 50%;
-      transform: translateY(-50%) translateX(-6px);
-      opacity: 0;
-      transition: opacity 0.15s ease, transform 0.15s ease;
+    #sound-toggle:hover, #sound-toggle:focus-visible { border-color: var(--green); color: var(--green); outline: none; }
+    #sound-toggle svg { width: 22px; height: 22px; transform: skewX(var(--unskew)); }
+    #sound-toggle .cross { opacity: 0; }
+    #sound-toggle[aria-pressed="true"] .waves { opacity: 0; }
+    #sound-toggle[aria-pressed="true"] .cross { opacity: 1; }
+
+    /* ==== Seznam her ==== */
+    .picker-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: clamp(8px, 1.6vh, 14px);
+      font-family: 'Barlow Condensed', sans-serif;
+      font-style: italic;
+      font-weight: 700;
+      font-size: clamp(13px, 1.2vw, 17px);
+      letter-spacing: .34em;
+      color: var(--green);
     }
 
-    .menu-item:hover,
-    .menu-item:focus-visible {
-      color: #050010;
-      background: #00ffff;
-      text-shadow: none;
+    .picker-label i { width: 9px; height: 9px; background: currentColor; animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .menu { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(7px, 1.4vh, 12px); padding-right: 6%; }
+
+    .menu-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 86%;
+      padding: clamp(6px, 1.3vh, 12px) 26px clamp(6px, 1.3vh, 12px) 18px;
+      background: rgba(14, 14, 20, .82);
+      border: 2px solid rgba(255, 255, 255, .24);
+      transform: skewX(var(--skew));
+      transform-origin: left bottom;
       outline: none;
-      box-shadow:
-        0 0 14px #00ffff,
-        0 0 40px #00ffff,
-        0 0 80px rgba(0, 255, 255, 0.6),
-        inset 0 0 18px rgba(255, 255, 255, 0.4);
-      transform: scale(1.04);
+      overflow: hidden;
+      transition: width .2s ease, background .15s ease, border-color .15s ease, color .15s ease;
     }
 
-    .menu-item:hover .arrow,
-    .menu-item:focus-visible .arrow {
-      opacity: 1;
-      transform: translateY(-50%) translateX(0);
-      animation: arrowBlink 0.6s steps(1) infinite;
+    .item-name {
+      transform: skewX(var(--unskew));
+      font-family: 'Barlow Condensed', sans-serif;
+      font-style: italic;
+      font-weight: 800;
+      font-size: clamp(20px, 2.5vw, 38px);
+      line-height: 1;
+      text-transform: uppercase;
+      white-space: nowrap;
     }
 
-    @keyframes arrowBlink {
-      50% { opacity: 0; }
+    .menu-item::after { content: "▶"; margin-left: auto; font-size: clamp(13px, 1.4vw, 20px); opacity: 0; transform: skewX(var(--unskew)); }
+
+    .menu-item.selected { width: 100%; background: var(--green); border-color: var(--green); color: #000; box-shadow: 0 0 40px rgba(0, 255, 76, .3); }
+    .menu-item.selected::after { opacity: 1; animation: nudge .8s ease-in-out infinite; }
+    @keyframes nudge { 50% { transform: skewX(var(--unskew)) translateX(6px); } }
+
+    /* proužek dole na vybrané hře ukazuje, kdy se přepne na další */
+    .rotation-progress { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: #000; opacity: .55; }
+    .menu-item.selected .rotation-progress { animation: progress var(--rotation-ms) linear forwards; }
+    .rotation-stopped .rotation-progress { display: none; }
+    @keyframes progress { to { width: 100%; } }
+
+    /* ==== Velká obrazovka s vybranou hrou ==== */
+    .screen { position: relative; min-height: min(62vh, 560px); filter: drop-shadow(0 26px 50px rgba(0, 0, 0, .6)); }
+
+    /* rámeček: obraz je o kousek menší než podklad s přechodem, mezera mezi nimi je vidět jako linka */
+    .screen-frame { position: absolute; inset: 0; background: linear-gradient(160deg, var(--white), rgba(244, 246, 250, .35) 40%, var(--green)); }
+    .screen-display { position: absolute; inset: 3px; background: #000; overflow: hidden; }
+
+    .clip {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transform: scale(1.06);
+      transition: opacity .4s ease, transform 7s ease-out;
     }
 
-    .menu-item:active {
-      transform: scale(0.98);
+    .clip.active { opacity: 1; transform: scale(1); }
+
+    .screen-display::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(8, 8, 12, 0) 38%, rgba(8, 8, 12, .8) 72%, rgba(8, 8, 12, .97) 100%);
+      pointer-events: none;
+    }
+
+    /* švih přes obrazovku při přepnutí hry */
+    .sweep {
+      position: absolute;
+      inset: -10% -40%;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0;
+      background: linear-gradient(102deg, transparent 43%, var(--green) 43%, var(--green) 47%, transparent 47%, transparent 48.5%, #fff 48.5%, #fff 49.3%, transparent 49.3%);
+    }
+
+    .sweep.running { animation: sweep .45s cubic-bezier(.3, .6, .3, 1); }
+
+    @keyframes sweep {
+      from { transform: translateX(-60%); opacity: 1; }
+      to { transform: translateX(60%); opacity: 1; }
+    }
+
+    .details { position: absolute; z-index: 3; left: clamp(18px, 2.4vw, 36px); right: 32%; bottom: clamp(16px, 2.4vw, 34px); }
+    .details > div { display: none; }
+    .details > .active { display: block; animation: slide-in .3s ease-out; }
+
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateX(-18px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .details h2 {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-style: italic;
+      font-weight: 800;
+      font-size: clamp(30px, 4.6vw, 76px);
+      line-height: .88;
+      text-transform: uppercase;
+      text-shadow: 0 3px 0 rgba(0, 0, 0, .5);
+    }
+
+    .tagline { margin-top: 8px; font-weight: 500; font-size: clamp(13px, 1.35vw, 20px); line-height: 1.3; text-shadow: 0 2px 8px #000; }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin-top: 10px; padding-left: 4px; }
+
+    .tags li {
+      padding: 2px 11px;
+      border: 2px solid rgba(255, 255, 255, .6);
+      background: rgba(8, 8, 12, .55);
+      transform: skewX(var(--skew));
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 700;
+      font-size: clamp(11px, 1vw, 14px);
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .play-button {
+      position: absolute;
+      z-index: 3;
+      right: clamp(20px, 2.8vw, 40px);
+      bottom: clamp(20px, 2.8vw, 40px);
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: clamp(5px, 1.1vh, 10px) 36px clamp(5px, 1.1vh, 10px) 32px;
+      background: var(--white);
+      color: #000;
+      transform: skewX(var(--skew));
+      box-shadow: 8px 8px 0 var(--green);
+      outline: none;
+      transition: box-shadow .12s, transform .12s;
+    }
+
+    .play-button > * { transform: skewX(var(--unskew)); }
+
+    .play-button span {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-style: italic;
+      font-weight: 800;
+      font-size: clamp(26px, 3.4vw, 52px);
+      line-height: 1;
+      letter-spacing: .03em;
+    }
+
+    .play-button kbd { padding: 3px 7px; border: 2px solid #000; border-radius: 4px; font: 700 12px/1 'Barlow', sans-serif; letter-spacing: .1em; }
+    .play-button:hover, .play-button:focus-visible { box-shadow: 13px 13px 0 var(--green); transform: skewX(var(--skew)) translate(-3px, -3px); }
+    @media (hover: none) { .play-button kbd { display: none; } }
+
+    /* ==== Patička: ikony sítí ve stejných šikmých rámečcích jako tlačítko zvuku ==== */
+    .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 26px; }
+
+    .social {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      background: rgba(8, 8, 12, .6);
+      color: var(--white);
+      border: 2px solid rgba(255, 255, 255, .5);
+      transform: skewX(var(--skew));
+      outline: none;
+      transition: color .12s, border-color .12s, box-shadow .12s, transform .12s;
+    }
+
+    .social svg { width: 24px; height: 24px; transform: skewX(var(--unskew)); }
+
+    .social:hover, .social:focus-visible {
+      color: var(--green);
+      border-color: var(--green);
+      box-shadow: 4px 4px 0 var(--green);
+      transform: skewX(var(--skew)) translate(-2px, -2px);
     }
 
     .privacy-link {
-      align-self: center;
-      padding: 10px;
-      font-size: 0.6rem;
-      letter-spacing: 0.14em;
-      color: #b98ad6;
-      text-decoration: none;
+      margin-left: 14px;
+      padding: 6px 0;
+      font-weight: 600;
+      font-size: 12px;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      color: #a4a4ae;
     }
 
-    .privacy-link:hover,
-    .privacy-link:focus-visible {
-      color: #00ffff;
-      outline: none;
-      text-decoration: underline;
+    .privacy-link:hover, .privacy-link:focus-visible { color: var(--green); outline: none; }
+
+    /* ==== Mobil na výšku: značka, obrazovka, seznam, patička ==== */
+    @media (max-width: 720px) {
+      /* minmax(0, 1fr): jinak šikmé panely a dlouhý název hry roztáhnou sloupec přes okraj */
+      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 18px; }
+      .brand, .picker, .footer, .screen { grid-column: 1; grid-row: auto; }
+      .brand { order: 1; }
+      .screen { order: 2; min-height: 0; aspect-ratio: 9 / 10; }
+      .picker { order: 3; }
+      .footer { order: 4; justify-content: center; padding-top: 4px; }
+      .wordmark { font-size: clamp(38px, 12vw, 54px); }
+      .cap { width: 74px; }
+      .details { right: 16px; bottom: 82px; }
+      .details h2 { font-size: clamp(30px, 10vw, 44px); }
+      .play-button { left: 16px; right: 24px; bottom: 18px; justify-content: center; }
+      .item-name { font-size: clamp(22px, 7vw, 32px); }
+      .menu { padding-right: 18px; }
+      #sound-toggle { margin-right: 8px; }
     }
 
-    /* Úvodní „attract" překryv — zachytí první gesto (klik/klávesa/dotyk), aby se
-       odemkl ambient zvuk menu. První klik tak nepadne rovnou na položku menu
-       (ta by hned odvedla do hry a zvuk by se jen „probzukl"). z-index je pod
-       scanlines (100) i flickerem (101), aby CRT efekt platil i přes překryv. */
-    #enter-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      background:
-        radial-gradient(ellipse at center, #1a0033 0%, #050010 70%, #000 100%);
-      cursor: pointer;
-      transition: opacity 0.3s ease;
-    }
-
-    #enter-overlay .prompt {
-      /* texty jen ASCII — Press Start 2P nemá české diakritiky (latin subset) */
-      font-size: clamp(0.9rem, 2.4vw, 1.6rem);
-      letter-spacing: 0.14em;
-      text-align: center;
-      color: #00ffff;                 /* azurová = „klikací", stejně jako menu */
-      text-shadow: 0 0 8px #00ffff;   /* stejná intenzita jako .menu-item */
-      animation: pressBlink 1s steps(1) infinite;
-    }
-
-    #enter-overlay.hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    @keyframes pressBlink {
-      50% { opacity: 0; }
+    /* ==== Mobil na šířku ==== */
+    @media (max-height: 480px) and (orientation: landscape) {
+      .layout { padding: 10px var(--edge); gap: 6px 22px; grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr); }
+      .cap { width: 46px; }
+      .wordmark { font-size: 34px; }
+      #sound-toggle { width: 34px; height: 34px; }
+      #sound-toggle svg { width: 18px; height: 18px; }
+      .picker-label { margin-bottom: 5px; font-size: 11px; }
+      .item-name { font-size: 21px; }
+      .screen { min-height: 0; }
+      .details { left: 20px; bottom: 12px; right: 36%; }
+      .details h2 { font-size: 30px; }
+      .tagline { font-size: 11px; margin-top: 4px; }
+      .tags { margin-top: 5px; gap: 5px; }
+      .tags li { font-size: 9px; padding: 1px 7px; border-width: 1.5px; }
+      .play-button { bottom: 14px; padding: 4px 22px 4px 20px; box-shadow: 5px 5px 0 var(--green); }
+      .play-button span { font-size: 26px; }
+      .footer { padding-bottom: 22px; gap: 8px; }
+      .social { width: 34px; height: 34px; }
+      .social svg { width: 19px; height: 19px; }
+      .privacy-link { font-size: 9px; margin-left: 8px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      #enter-overlay { transition: none; }
-      #enter-overlay .prompt { animation: none; }
-      body::after { animation: none; }   /* CRT flicker — trvale běžící, zklidnit */
-      h1 { animation: none; }            /* pulzování titulku */
-      .menu-item:hover .arrow,
-      .menu-item:focus-visible .arrow { animation: none; }
+      .backdrop::after, .cap, .picker-label i, .menu-item.selected::after, .menu-item.selected .rotation-progress { animation: none; }
+      .sweep.running, .details > .active { animation: none; }
+      .clip { transition: opacity .2s; transform: none; }
     }
   </style>
 </head>
 <body>
-  <h1>6<span class="amp">&amp;</span>2 GAMES</h1>
-  <nav inert>
-    <a class="menu-item" href="games/pong/index.html">
-      <span class="arrow">&#9658;</span>
-      <span>6&amp;2 PONG</span>
-    </a>
-    <a class="menu-item" href="games/party-survivors/partysurvivors.html">
-      <span class="arrow">&#9658;</span>
-      <span>PARTY SURVIVORS</span>
-    </a>
-    <a class="privacy-link" href="soukromi.html">SOUKROMI</a>
-  </nav>
+  <div class="backdrop" aria-hidden="true"></div>
 
-  <div id="enter-overlay" role="button" tabindex="0" aria-label="Vstoupit a zapnout zvuk">
-    <span class="prompt">&#9658; KLIKNI PRO START &#9668;</span>
+  <div class="layout">
+    <header class="brand">
+      <div class="coin"><img class="cap" src="media/zatka.svg" alt=""></div>
+      <h1 class="wordmark"><span>6<b>&amp;</b>2</span><span>Games</span></h1>
+      <button id="sound-toggle" type="button" aria-label="Ztišit zvuk" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
+          <path class="waves" d="M16 8.5c1.6 1.8 1.6 5.2 0 7M19 6c3 3.3 3 8.7 0 12"/>
+          <path class="cross" d="M16 9l5 6M21 9l-5 6"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Hry: první v seznamu je hlavní a je vybraná po načtení. Nová hra = položka v seznamu,
+         klip na obrazovce a popis se stejným data-game / data-for (viz docs/rozcestnik.md). -->
+    <div class="picker">
+      <p class="picker-label"><i></i>VÝBĚR HRY</p>
+      <nav class="menu" aria-label="Hry">
+        <a class="menu-item" data-game="party-survivors" href="games/party-survivors/partysurvivors.html"><span class="item-name">Party Survivors</span><i class="rotation-progress"></i></a>
+        <a class="menu-item" data-game="pong" href="games/pong/index.html"><span class="item-name">6&amp;2 Pong</span><i class="rotation-progress"></i></a>
+      </nav>
+    </div>
+
+    <main class="screen">
+      <div class="screen-frame"></div>
+      <div class="screen-display">
+        <video class="clip" data-for="party-survivors" data-src="media/party-survivors.mp4" poster="media/party-survivors.jpg" muted loop playsinline preload="none"></video>
+        <video class="clip" data-for="pong" data-src="media/pong.mp4" poster="media/pong.jpg" muted loop playsinline preload="none"></video>
+        <div class="sweep"></div>
+      </div>
+      <div class="details">
+        <div data-for="party-survivors">
+          <h2>Party Survivors</h2>
+          <p class="tagline">Vyber hrdinu, sbírej vylepšení a vydrž co nejdéle.</p>
+          <ul class="tags"><li>1 hráč</li><li>počítač i mobil</li><li>žebříček</li></ul>
+        </div>
+        <div data-for="pong">
+          <h2>6&amp;2 Pong</h2>
+          <p class="tagline">Ping pong s mystery boxy, singleplayer i multiplayer.</p>
+          <ul class="tags"><li>1–2 hráči</li><li>počítač i mobil</li></ul>
+        </div>
+      </div>
+      <a class="play-button" href="games/party-survivors/partysurvivors.html"><span>HRÁT</span><kbd>ENTER</kbd></a>
+    </main>
+
+    <footer class="footer">
+      <a class="social" href="https://open.spotify.com/artist/6lpd2UkAwuezBZ2m2eQf8h" target="_blank" rel="noopener" aria-label="6&amp;2 na Spotify" title="Spotify">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5"/>
+          <path d="M7.2 9.3c3.3-1 7-.6 9.9 1M7.8 12.5c2.7-.8 5.6-.5 8 .8M8.5 15.5c2-.6 4.1-.4 5.9.5"/>
+        </svg>
+      </a>
+      <a class="social" href="https://www.youtube.com/@62label35" target="_blank" rel="noopener" aria-label="6&amp;2 na YouTube" title="YouTube">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2.5" y="5.5" width="19" height="13" rx="4"/>
+          <path d="M10 9.2v5.6l5-2.8z" fill="currentColor"/>
+        </svg>
+      </a>
+      <a class="social" href="https://www.instagram.com/sestadva" target="_blank" rel="noopener" aria-label="6&amp;2 na Instagramu" title="Instagram">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="5"/>
+          <circle cx="12" cy="12" r="4"/>
+          <circle cx="17" cy="7" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+      </a>
+      <a class="privacy-link" href="soukromi.html">Soukromí</a>
+    </footer>
   </div>
 
   <script src="stats.js"></script>
   <script src="menu-ambient.js"></script>
   <script>
-    // ---- Úvodní „attract" překryv ----
-    // První gesto (klik/klávesa/ťuknutí) ho zhasne a
-    // odkryje menu. Samotný zvuk spouští menu-ambient.js (jeho gesture-listener
-    // na window) — tady jen uklidíme překryv a vrátíme menu do hry (sundáme inert).
-    // Zavírá až click, ne touchstart nebo pointerdown: kdyby překryv zmizel už
-    // s dotykem, dokončené ťuknutí by padlo na položku menu pod ním a rovnou otevřelo hru.
+    // ============================================================
+    // Výběr hry: najetí myší, Tab, šipky nebo ťuknutí hru vybere a obrazovka ukáže její klip
+    // a popis. Kliknutí na už vybranou hru, HRÁT nebo Enter ji spustí. Dokud návštěvník nic
+    // neudělá, hry se střídají samy. Zvuk obstarává menu-ambient.js (window.MenuSound).
+    // ============================================================
     (function () {
-      const overlay = document.getElementById('enter-overlay');
-      if (!overlay) return;
-      const nav = document.querySelector('nav');
-      const GESTURES = ['click', 'keydown'];  // stejné jako v menu-ambient.js
-      // Esc nebo samotný Shift prohlížeč za gesto neuzná a zvuk po nich nepovolí. Ptáme se,
-      // jestli stránka už nějaké platné gesto dostala — před zavřením překryvu ho mohla dát
-      // jen právě stisknutá klávesa. (Starší Safari to zjistit neumí, tam projde každá.)
-      function isKeyIgnoredByBrowser(e) {
-        return e.type === 'keydown' && navigator.userActivation && !navigator.userActivation.hasBeenActive;
-      }
-      function dismiss(e) {
-        if (isKeyIgnoredByBrowser(e)) return;
-        GESTURES.forEach(function (ev) { window.removeEventListener(ev, dismiss, true); });
-        if (nav) nav.removeAttribute('inert');
-        overlay.classList.add('hidden');
-        const hide = function () { overlay.style.display = 'none'; };
-        overlay.addEventListener('transitionend', hide, { once: true });
-        setTimeout(hide, 500); // fallback, kdyby transitionend nedorazil
-      }
-      GESTURES.forEach(function (ev) { window.addEventListener(ev, dismiss, true); });
-    })();
+      'use strict';
 
-    // ---- Značka pro návrat ze hry (from-hub) ----
-    // Při odchodu do hry označ, že jdeme z rozcestníku — hra se pak umí vrátit
-    // HISTORIÍ (přes bfcache), takže ambient zvuk menu po návratu zase naběhne sám.
-    document.querySelectorAll('.menu-item').forEach(function (a) {
-      a.addEventListener('click', function () {
+      const ROTATION_MS = 7000;     // jak dlouho se ukazuje jedna hra, dokud návštěvník nic neudělá
+      // Odchod do hry počká, než zazní oba tóny znělky spuštění (START_* v menu-ambient.js);
+      // doznění druhého tónu už odchod utne — déle čekat na hru by zdržovalo.
+      const START_DELAY_MS = 250;
+      // Stisk, který přijde tak brzy po samovolném přepnutí, mířil na hru, která tam byla předtím.
+      const ROTATION_GRACE_MS = 500;
+
+      const root = document.documentElement;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const items = Array.from(document.querySelectorAll('.menu-item'));
+      const perGameElements = Array.from(document.querySelectorAll('[data-for]')); // klipy a popisy
+      const clips = Array.from(document.querySelectorAll('.clip'));
+      const playButton = document.querySelector('.play-button');
+      const sweep = document.querySelector('.sweep');
+      const soundToggle = document.getElementById('sound-toggle');
+
+      let selectedItem = null;
+      let pressedWhileSelected = false;    // stisk začal na hře, která už byla vybraná
+      let pageLoaded = document.readyState === 'complete';
+      let leaving = false;                 // odchod do hry už běží
+      let rotationTimer = 0;
+      let lastRotationAt = -Infinity;      // kdy střídání naposledy samo přepnulo hru (performance.now)
+      let pressRightAfterRotation = false; // právě probíhající stisk přišel v ochranné lhůtě
+
+      // ---- Výběr ----
+      // Ukáže hru na obrazovce a nasměruje na ni HRÁT, bez švihu a zvuku.
+      function showGame(item) {
+        selectedItem = item;
+        const game = item.dataset.game;
+        items.forEach(other => other.classList.toggle('selected', other === item));
+        perGameElements.forEach(el => el.classList.toggle('active', el.dataset.for === game));
+        playButton.setAttribute('href', item.getAttribute('href'));
+        playButton.setAttribute('aria-label', 'Hrát ' + item.textContent.trim());
+        updateClips(game);
+      }
+
+      function select(item) {
+        if (item === selectedItem) return;
+        showGame(item);
+        replaySweep();
+        window.MenuSound.playSelect(items.indexOf(item));
+      }
+
+      function replaySweep() {
+        sweep.classList.remove('running');
+        void sweep.offsetWidth; // přečtení rozměru spustí animaci znovu od začátku
+        sweep.classList.add('running');
+      }
+
+      // Klipy se stahují až po načtení stránky a jen u vybrané hry; při omezeném pohybu
+      // zůstane jen úvodní snímek.
+      function updateClips(game) {
+        clips.forEach(video => {
+          const shown = video.dataset.for === game;
+          if (!shown || reducedMotion || !pageLoaded) {
+            video.pause();
+            return;
+          }
+          if (!video.getAttribute('src')) video.setAttribute('src', video.dataset.src);
+          video.play().catch(() => { /* klip se nenačetl nebo ho prohlížeč nepustil, zůstane úvodní snímek */ });
+        });
+      }
+
+      // ---- Samo-střídání ----
+      function showNextGame() {
+        lastRotationAt = performance.now();
+        select(items[(items.indexOf(selectedItem) + 1) % items.length]);
+      }
+
+      function stopRotation() {
+        if (!rotationTimer) return;
+        clearInterval(rotationTimer);
+        rotationTimer = 0;
+        root.classList.add('rotation-stopped');
+      }
+
+      // ---- Spuštění hry ----
+      // Ctrl, Cmd, Shift nebo Alt: prohlížeč otevře hru v novém panelu či okně a tenhle zůstane.
+      function isOpeningElsewhere(event) {
+        return event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+      }
+
+      function startGame(event, href) {
+        if (isOpeningElsewhere(event)) return;
+        // Značka pro návrat ze hry historií (docs/rozcestnik.md, Návrat ze hry).
         try { sessionStorage.setItem('from-hub', '1'); } catch (e) { /* soukromý režim */ }
+        if (leaving) {
+          event.preventDefault();
+          return;
+        }
+        if (!window.MenuSound.isAudible()) return; // bez zvuku není na co čekat, odkaz proběhne hned
+        event.preventDefault();
+        leaving = true;
+        window.MenuSound.playStart();
+        setTimeout(() => { window.location.href = href; }, START_DELAY_MS);
+      }
+
+      // ---- Ovládání ----
+      items.forEach(item => {
+        item.addEventListener('pointerenter', event => {
+          if (event.pointerType !== 'mouse') return; // prst na položce „nestojí"
+          stopRotation();
+          select(item);
+        });
+        // Zjišťuje se už při stisku: focus položku vybere dřív, než přijde click, a ten by pak
+        // každé první ťuknutí bral jako ťuknutí na vybranou hru.
+        item.addEventListener('pointerdown', () => {
+          pressedWhileSelected = item === selectedItem && !pressRightAfterRotation;
+        });
+        item.addEventListener('focus', () => select(item));
+        item.addEventListener('click', event => {
+          // detail 0 = kliknutí bez myši a prstu (Enter, čtečka obrazovky): vybraná je už fokusem
+          const launch = event.detail === 0 || pressedWhileSelected;
+          pressedWhileSelected = false;
+          if (launch) {
+            startGame(event, item.getAttribute('href'));
+          } else {
+            event.preventDefault(); // první ťuknutí na jinou hru ji jen vybere
+            select(item);
+          }
+        });
       });
-    });
-    // Po návratu do rozcestníku značku smaž. Hra ji maže jen při návratu vlastním tlačítkem;
-    // po tlačítku Zpět v prohlížeči by zůstala a hra otevřená později odjinud by se vracela
-    // historií na cizí stránku.
-    function clearHubMark() {
-      try { sessionStorage.removeItem('from-hub'); } catch (e) { /* soukromý režim */ }
-    }
-    clearHubMark();
-    window.addEventListener('pageshow', function (e) {
-      // Jen obnova z paměti: při prvním načtení může pageshow přijít až po kliknutí na hru.
-      if (e.persisted) clearHubMark();
-    });
+
+      playButton.addEventListener('click', event => {
+        // HRÁT právě přeskočilo na jinou hru, než na kterou se díval; stisk jen zastavil střídání.
+        if (event.detail > 0 && pressRightAfterRotation) {
+          event.preventDefault();
+          return;
+        }
+        startGame(event, playButton.getAttribute('href'));
+      });
+
+      function showSoundToggleState() {
+        soundToggle.setAttribute('aria-pressed', String(window.MenuSound.isMuted()));
+      }
+      soundToggle.addEventListener('click', () => {
+        window.MenuSound.toggleMuted();
+        showSoundToggleState();
+      });
+
+      window.addEventListener('keydown', event => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        if (step) {
+          event.preventDefault();
+          items[(items.indexOf(selectedItem) + step + items.length) % items.length].focus();
+        } else if (event.key === 'Enter' && document.activeElement === document.body) {
+          playButton.click();
+        }
+      });
+
+      // Jakékoli kliknutí, ťuknutí nebo klávesa střídání zastaví, ať se hra nemění pod prstem.
+      window.addEventListener('pointerdown', () => {
+        pressRightAfterRotation = performance.now() - lastRotationAt < ROTATION_GRACE_MS;
+        stopRotation();
+      }, true);
+      window.addEventListener('keydown', stopRotation, true);
+
+      window.addEventListener('load', () => {
+        pageLoaded = true;
+        updateClips(selectedItem.dataset.game);
+      });
+
+      // ---- Návrat ze hry ----
+      // Značku from-hub smaže i rozcestník: hra ji maže jen při návratu vlastním tlačítkem,
+      // po tlačítku Zpět v prohlížeči by zůstala a hra otevřená později odjinud by se vracela
+      // historií na cizí stránku.
+      function clearHubMark() {
+        try { sessionStorage.removeItem('from-hub'); } catch (e) { /* soukromý režim */ }
+      }
+      clearHubMark();
+      window.addEventListener('pageshow', event => {
+        // Jen obnova z paměti. Při prvním načtení přijde pageshow až po load — to už mohl
+        // návštěvník kliknout na hru a značku zapsat, smazání by ji zahodilo.
+        if (!event.persisted) return;
+        clearHubMark();
+        leaving = false; // stránka se vrátila ve stavu těsně před odchodem do hry
+      });
+
+      // ---- Start ----
+      root.style.setProperty('--rotation-ms', ROTATION_MS + 'ms');
+      showSoundToggleState();
+      showGame(items[0]);
+      rotationTimer = setInterval(showNextGame, ROTATION_MS);
+    })();
   </script>
 </body>
 </html>

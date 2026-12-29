@@ -56,8 +56,8 @@ a v Party Survivors (Phaser) `partysurvivors.html` (hlavička, `#rotate`), `js/s
    hlavního chování do `scripts/browser/<hra>.browser.js` (hlášení „hrálo se" do
    `stats.browser.js`); celá hra projde revizí chyb (`high`) i čitelnosti podle [`kod.md`](kod.md).
 4. `games/<nazev>/README.md` a `games/<nazev>/CLAUDE.md` podle šablony níže.
-5. Rozcestník: položka `.menu-item` v `<nav>` v `index.html` + doplnit hru do `description`
-   a `og:description` (viz [`rozcestnik.md`](rozcestnik.md)).
+5. Rozcestník: položka v seznamu her, klip a popis v `index.html` + doplnit hru do `description`
+   a `og:description` (co kam patří: [`rozcestnik.md`](rozcestnik.md), Hry v seznamu).
 6. Řádek do seznamu her v kořenovém `README.md`.
 7. Proklik lokálně (PC i mobil na šířku: návrat do menu, otočení, celá obrazovka), pak push
    (viz [`provoz.md`](provoz.md)).

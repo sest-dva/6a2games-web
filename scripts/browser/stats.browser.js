@@ -121,11 +121,13 @@ function watchPongScreen() {
 describe('měření návštěvnosti', { concurrency: 3 }, () => {
   statsTest('příchod z Instagramu a proklik do Pongu: jedna návštěva, dvě otevření, jedno hraní',
     { device: VISITOR_INSTAGRAM, path: 'index.html' }, async (page, db) => {
-      const game = await page.locator('.menu-item').first().boundingBox();
+      const game = await page.locator('.menu-item[data-game="pong"]').boundingBox();
+      const tapGame = () => page.touchscreen.tap(game.x + game.width / 2, game.y + game.height / 2);
       await page.touchscreen.tap(BLANK_SPOT.x, BLANK_SPOT.y);
       await waitForCounts(db, ['hub active instagram mobile: opens 1, visits 1']);
 
-      await page.touchscreen.tap(game.x + game.width / 2, game.y + game.height / 2);
+      await tapGame(); // první ťuknutí hru jen vybere (rozcestník, docs/rozcestnik.md)
+      await tapGame();
       await page.waitForURL(PONG_URL);
       await page.locator('#tm-options').getByRole('button', { name: 'Multiplayer', exact: true }).tap();
       await page.locator('#tm-options').getByRole('button', { name: '1', exact: true }).tap();

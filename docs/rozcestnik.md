@@ -3,41 +3,66 @@
 Kdy číst: při úpravě úvodní stránky, jejího menu nebo zvuku.
 
 Změna vzhledu začíná popisem od uživatele a jde po kolech náhledů —
-[`kod.md`, Vzhled po kolech](kod.md#vzhled-po-kolech).
+[`kod.md`, Vzhled po kolech](kod.md#vzhled-po-kolech). Podoba z prosince 2026 vznikla ve čtyřech
+kolech; zadání, rozhodnutí a náhledy jsou mimo git v `_interni/vzhled/` (etapa `rozcestnik`).
 
-## Menu
+## Stránka
 
-- Položky her jsou odkazy `.menu-item` v `<nav>`. Popis webu v `<meta name="description">`
-  a `og:description` vyjmenovává hry — při přidání hry upravit i ten.
-- Písmo **Press Start 2P** nemá české diakritiky → texty rozcestníku jen ASCII (velkými písmeny).
-- Pod hrami je malý odkaz `.privacy-link` na `soukromi.html` (co se měří, viz
-  [`mereni.md`](mereni.md)). Není to `.menu-item`: zvuk na něj nereaguje a značku pro návrat ze hry
-  neukládá.
+- Vlevo značka (zátka `media/zatka.svg` točící se jako mince, nápis, tlačítko zvuku), seznam her
+  a patička; vpravo velká obrazovka s klipem vybrané hry, názvem, větou, štítky a tlačítkem HRÁT.
+  Na mobilu na výšku pod sebou značka → obrazovka → seznam → patička; mobil na šířku má vlastní
+  zhuštěné rozměry. Rozcestník nesmí vypadat jako žádná z her (každá hra má vlastní styl).
+- Písma **Barlow Condensed** (nápisy, seznam, štítky) a **Barlow** (text) z `vendor/fonts/` — umí
+  českou diakritiku, texty jsou normálně česky.
+- Patička: ikony Spotify, YouTube a Instagramu (otevírají se v nové záložce) a malý odkaz
+  `.privacy-link` na `soukromi.html` (co se měří, viz [`mereni.md`](mereni.md)).
+- Popis webu v `<meta name="description">` a `og:description` vyjmenovává hry — při přidání hry
+  upravit i ten.
 
-## Zvuk: ambient, ne hudba
+## Hry v seznamu
 
-- Web **nemá hudbu na pozadí** (dřívější sdílená hudba menu byla zrušena). Jediná hudba na webu je
-  Party Survivors ve hře.
-- `menu-ambient.js` syntetizuje přes WebAudio tichý ambient („bzučení trafa"), žádný zvukový soubor.
-  Při najetí myší na položku menu nebo jejím výběru klávesnicí zesílí, ve skryté záložce se ztiší.
-  Laditelné konstanty jsou pohromadě nahoře v souboru (ladí se „od ucha").
-- Kvůli autoplay pravidlům prohlížeče se zvuk rozezní až po 1. gestu — spouští ho gesture-listener
-  v `menu-ambient.js`.
+- Každá hra má tři kusy se stejným jménem hry: položku `.menu-item[data-game]` v `<nav>` (odkaz
+  na hru), klip `.clip[data-for]` na obrazovce a popis `.details > [data-for]` (název, věta,
+  štítky). **První položka je hlavní hra** — je vybraná po načtení. Při vydání Bedny se stane
+  hlavní ona (položka nahoru); o nevydané hře na webu ani zmínka.
+- Klip = krátké video ze skutečné hry v `media/` (cíl do 1 MB) s úvodním snímkem (`poster`).
+  Stahuje se až po načtení stránky a jen u vybrané hry; při nastavení „omezit pohyb" se nestahuje
+  vůbec a zůstane snímek. Klipy se nahrávají nástrojem `_interni/vzhled/nastroje/zaznam-her.js`
+  (mimo git; klip Party Survivors bez herní lišty má v názvu `-cisty`).
 
-## Úvodní „attract" překryv (`#enter-overlay`) — nemazat
+## Ovládání
 
-Bez něj by první klik padl rovnou na položku menu a odvedl do hry → ambient by se jen „probzukl".
-Překryv „KLIKNI PRO START" zachytí první gesto (nikam nepřesměruje), takže ambient pak hraje jako
-trvalá kulisa. Zavírá ho až dokončené kliknutí nebo klávesa, ne začátek dotyku — ťuknutí by jinak
-propadlo na hru pod ním. Overlay jen schová sám sebe a sundá `inert` z `<nav>` (do té doby brání prokliku
-a Tabu na skryté odkazy); zvuk spouští `menu-ambient.js`.
+- Hru vybere najetí myší, Tab, šipky nahoru/dolů nebo ťuknutí. Spustí ji kliknutí na už vybranou
+  hru, HRÁT nebo Enter. První ťuknutí na jinou hru ji jen vybere — na dotyku není najetí, a ťuknutí
+  by jinak rovnou odvedlo do hry, kterou člověk ještě neviděl.
+- Dokud návštěvník nic neudělá, hry se samy střídají (`ROTATION_MS`, proužek na vybrané položce
+  ukazuje, kdy přijde další). Jakékoli kliknutí, ťuknutí nebo klávesa střídání zastaví, aby se
+  hra neměnila pod prstem. Stisk těsně po samovolném přepnutí (`ROTATION_GRACE_MS`) mířil na
+  předchozí hru, proto nic nespustí — hru jen vybere (HRÁT neudělá nic).
+- Spuštění se zvukem počká na dozvění znělky (`START_DELAY_MS`); bez zvuku odkaz proběhne hned.
+
+## Zvuk (`menu-ambient.js`)
+
+- Web **nemá hudbu na pozadí**; jediná hudba na webu je Party Survivors ve hře. Rozcestník
+  syntetizuje přes WebAudio tichý podklad (hluboký bzučivý akord, občas vzdálené pípnutí) a krátké
+  tóny při výběru a spuštění hry. Žádný zvukový soubor; laditelné konstanty jsou nahoře v souboru
+  („od ucha"). Kdy který tón zahrát, rozhoduje `index.html` přes `window.MenuSound`.
+- Stránka se načte potichu. Prohlížeč povolí zvuk až po kliknutí, ťuknutí nebo klávese kdekoli na
+  stránce (pohyb myši za gesto neuzná; Esc ani samotný Shift taky ne). Úvodní překryv
+  „KLIKNI PRO START", který dřív první gesto zachytával, uživatel v prosinci 2026 zrušil — nevracet.
+- Tlačítko zvuku vpravo nahoře ztiší a znovu pustí. Ztišení platí do zavření panelu
+  (`sessionStorage`, klíč `hub-muted`), takže vydrží i čerstvé načtení po návratu ze hry; natrvalo
+  se do zařízení nic neukládá.
+- Skrytá záložka a odchod ze stránky zvuk uspí — běžící zvuk by bránil prohlížeči uložit stránku
+  do paměti pro návrat. Po návratu se probudí sám, i když uspání doběhlo až po návratu nebo ho
+  přerušil hovor na iPhonu.
 
 ## Návrat ze hry (`from-hub`)
 
-Při kliku na položku menu uloží rozcestník do `sessionStorage` značku `from-hub`. Hra se díky ní
-umí vrátit **historií** (`history.back()`) → prohlížeč obnoví rozcestník z bfcache a ambient zase
-naběhne sám (čerstvé načtení by kvůli autoplay hrálo až po gestu). Rozcestník značku při
-načtení i obnovení z bfcache smaže, aby nepřežila návrat tlačítkem prohlížeče.
-Cena: po Zpět a Vpřed v prohlížeči značka chybí a hra se do menu vrátí čerstvým načtením (znovu
-s překryvem) — vzácné a neškodné, schválně neřešené. Strana hry je povinnou součástí
-kontraktu herní stránky — viz [`nova-hra.md`](nova-hra.md).
+Při spuštění hry uloží rozcestník do `sessionStorage` značku `from-hub`. Hra se díky ní
+umí vrátit **historií** (`history.back()`) → prohlížeč obnoví rozcestník z paměti (bfcache)
+a zvuk zase naběhne sám (čerstvé načtení by kvůli pravidlům prohlížeče hrálo až po gestu).
+Rozcestník značku při načtení i obnovení z paměti smaže, aby nepřežila návrat tlačítkem
+prohlížeče. Cena: po Zpět a Vpřed v prohlížeči značka chybí a hra se do menu vrátí čerstvým
+načtením (potichu do prvního gesta) — vzácné a neškodné, schválně neřešené. Strana hry je
+povinnou součástí kontraktu herní stránky — viz [`nova-hra.md`](nova-hra.md).

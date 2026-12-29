@@ -173,6 +173,11 @@ mu hodně záleží a chce u nich sedět. Nikdy je nenavrhovat a nestavět bez n
 
 Reakce z každého kola zapsat k náhledům hned, ať je nesmaže shrnutí konverzace.
 
+Kde co leží (mimo git): zadání, rozhodnutí a reakce uživatele `_interni/vzhled/zadani.md`, náhledy
+`_interni/vzhled/<etapa>/kolo-N/`, nástroje `_interni/vzhled/nastroje/` — `zaznam-her.js` záběry
+a klipy ze skutečných her, `snimky-nahledu.js` snímky náhledu ve třech velikostech (PC, mobil na
+výšku, mobil na šířku), `overeni-nahledu.js` chování náhledu.
+
 ### Náhradní ověření
 
 Když rozšíření nejede, ověřit jednorázovým skriptem s `playwright-core` (screenshoty PC i mobil,
