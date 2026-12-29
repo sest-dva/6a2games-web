@@ -1,7 +1,7 @@
 // Party Survivors: cesta z menu do hry, zadání jména, pauza a nastavení z ní, výběr vylepšení,
-// Runda panclů a šipka k ní, barva zasažených nepřátel, ring kolem bosse a útoky bossů, útoky
-// hrdiny (zpomalení, dým, vajgly, chcaní, lahváč, míření blití a piva), žebříček, smrt, celá
-// obrazovka a výzva k otočení.
+// Runda panclů a šipka k ní, krok hrdiny a nepřátel, barva zasažených nepřátel, ring kolem bosse
+// a útoky bossů, útoky hrdiny (zpomalení, dým, vajgly, chcaní, lahváč, míření blití a piva),
+// žebříček, smrt, celá obrazovka a výzva k otočení.
 // Co se děje ve hře, čtou testy přímo ze scén Phaseru (window.__psGame).
 'use strict';
 /* global window, PS, Phaser -- funkce předané do stránky běží v prohlížeči */
@@ -39,6 +39,8 @@ const FULLSCREEN_BUTTON = 'CELÁ OBRAZOVKA';
 const HIT_FLASH_DONE_MS = 300; // záblesk po zásahu (bílý u nepřítele, červený u hráče) už odezněl
 const LEVEL_1_STRENGTH = 1;
 const LEVEL_2_STRENGTH = 6;   // síla, od které je nepřítel druhé úrovně (zabarvený); vydrží víc ran
+const ENEMY_AWAY_PX = 300;    // nepřítel tak daleko, že k hrdinovi během testu nedojde
+const STEP_CHANGES_MS = 300;  // za tu dobu se u kráčející postavy vymění aspoň dva snímky kroku
 const SLOW = { pct: 0.3, longSec: 2, shortSec: 0.5 };
 
 // ----- bossové -----
@@ -46,6 +48,8 @@ const SLOW = { pct: 0.3, longSec: 2, shortSec: 0.5 };
 // se smějí posunout jen o kus, ne jinam po kruhu.
 const RING_TEST_ANGLES = [-0.2, 0, 0.2, -2.8];
 const RING_TEST_DISTANCE = 200;
+const RING_PUSH_PX = 8;           // kousek za mezí, od které je nepřítel na svém místě v ringu
+const RING_FAR_PX = 40;
 const RING_ANGLE_TOLERANCE = 0.2; // radiány, zhruba dva sousední sloty
 const SWING_DISTANCE = 100;       // Churaq stojí tak blízko, že by ho švih zasáhl
 const SWING_DAMAGE = 10;          // libovolné nenulové poškození; test hlídá, že žádné nedopadne
@@ -401,6 +405,91 @@ describe('Party Survivors', { concurrency: 2 }, () => {
 
     await waitForSceneClosed(page, 'Runda');
     assert.equal((await readGame(page)).upgrades, before.upgrades + rundaUpgrades);
+  });
+
+  browserTest('hrdina při chůzi střídá snímky kroku a po zastavení zase stojí', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+    const texture = await page.evaluate(() => window.__psGame.scene.getScene('Game').player.texture.key);
+    const waitForAnimation = name => page.waitForFunction(({ key }) => {
+      const { anims } = window.__psGame.scene.getScene('Game').player;
+      // druhý snímek = animace opravdu běží, ne jen začíná pořád znovu
+      return anims.getName() === key && anims.currentFrame.index > 1;
+    }, { key: name + '-' + texture });
+
+    await waitForAnimation('stand');
+    await page.keyboard.down('ArrowRight');
+    await waitForAnimation('walk');
+    await page.keyboard.up('ArrowRight');
+    await waitForAnimation('stand');
+  });
+
+  browserTest('nepřítel kráčí a omráčený stojí', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+    const enemyTexture = await page.evaluate(({ distance, strength }) => {
+      const game = window.__psGame.scene.getScene('Game');
+      window.testEnemy = game.spawner.spawnEnemyAt(strength, game.player.x + distance, game.player.y);
+      return window.testEnemy.texture.key;
+    }, { distance: ENEMY_AWAY_PX, strength: LEVEL_1_STRENGTH });
+    const readAnimation = () => page.evaluate(() => window.testEnemy.anims.getName());
+
+    await waitTwoFrames(page);
+    assert.equal(await readAnimation(), 'walk-' + enemyTexture);
+
+    await page.evaluate(() => { window.testEnemy.stunUntil = Infinity; });
+    await waitTwoFrames(page);
+    assert.equal(await readAnimation(), 'stand-' + enemyTexture);
+  });
+
+  browserTest('boss, který převezme místo po kráčejícím nepříteli, má vlastní obrázek', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+    await page.evaluate(() => {
+      const game = window.__psGame.scene.getScene('Game');
+      game.startBossFight(game.player.x, game.player.y); // obsadí volné sprity ringem kolem arény
+    });
+    await waitTwoFrames(page);
+
+    const recycled = await page.evaluate(() => {
+      const game = window.__psGame.scene.getScene('Game');
+      // boss dostane první volný sprite ze skupiny, proto se uvolní jediný
+      const enemy = game.enemies.getChildren().find(candidate => candidate.active);
+      const wasAnimated = enemy.anims.isPlaying;
+      enemy.disableBody(true, true);
+      game.spawner.placeBoss(PS.BOSSES[0], 1, PS.BALANCE.bossStrengthStep);
+      return { isSameSprite: game.bossFight.boss === enemy, wasAnimated };
+    });
+    assert.deepEqual(recycled, { isSameSprite: true, wasAnimated: true });
+
+    await page.waitForTimeout(STEP_CHANGES_MS);
+    const boss = await page.evaluate(() => {
+      const { texture, anims } = window.__psGame.scene.getScene('Game').bossFight.boss;
+      return { hasOwnTexture: texture.key === 'boss-' + PS.BOSSES[0].id, isAnimated: anims.isPlaying };
+    });
+    assert.deepEqual(boss, { hasOwnTexture: true, isAnimated: false });
+  });
+
+  browserTest('nepřítel v ringu při drobném postrčení nepřešlapuje, daleko od místa zase kráčí', ON_PC, async page => {
+    await startGame(page);
+    await removeAllEnemies(page);
+    const animationAtDistance = distance => page.evaluate(fromSlot => {
+      const game = window.__psGame.scene.getScene('Game');
+      const enemy = window.testEnemy;
+      enemy.setPosition(enemy.ringX + fromSlot, enemy.ringY);
+      game.moveRingWallEnemy(enemy, game.gameTime);
+      return enemy.anims.getName().split('-')[0];
+    }, distance);
+    await page.evaluate(() => {
+      const game = window.__psGame.scene.getScene('Game');
+      game.startBossFight(game.player.x, game.player.y);
+      window.testEnemy = game.enemies.getChildren().find(enemy => enemy.active && enemy.ringWall);
+    });
+
+    assert.equal(await animationAtDistance(0), 'stand');
+    assert.equal(await animationAtDistance(RING_PUSH_PX), 'stand');
+    assert.equal(await animationAtDistance(RING_FAR_PX), 'walk');
+    assert.equal(await animationAtDistance(RING_PUSH_PX), 'walk'); // dojde až na místo
   });
 
   browserTest('silnější nepřítel si po zásahu nechá barvu své úrovně', ON_PC, async page => {

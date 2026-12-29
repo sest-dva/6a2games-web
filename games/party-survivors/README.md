@@ -19,7 +19,7 @@ Herní obsah a mechaniky popisuje [`docs/mechaniky.md`](docs/mechaniky.md).
 |---|---|
 | Engine | **Phaser 3.87** (arcade physics) z `vendor/phaser/` |
 | Jazyk | čistý JavaScript (ES6+), žádný framework, bundler ani ES moduly |
-| Grafika | **100 % procedurální** — `BootScene` kreslí vše do Canvas textur jednou při bootu (přechody, měkké stíny, tmavý obrys + dvoutónový rim-light); v repu žádné obrázky |
+| Grafika | **100 % procedurální** — `BootScene` kreslí vše do Canvas textur jednou při bootu; hrdinové a nepřátelé jsou neonová kresba z `PS.Figures` (arch snímků: stání a krok na čtyři snímky), bossové ještě starší styl (přechody, tmavý obrys + dvoutónový rim-light); v repu žádné obrázky |
 | Vizuál | temná klubová atmosféra (barevné reflektory + vinětace v `GameScene`), nasvícené postavy s unikátními rysy, signature efekty útoků |
 | Zvuk | syntetické SFX přes WebAudio (`PS.Audio`) |
 | Hudba | jen ve hře (`GameScene`), tracky sekvenčně podle abecedy ve smyčce s crossfade, stream přes 2 HTML5 Audio (`PS.Music`), respektuje mute |
@@ -34,6 +34,8 @@ party-survivors/
   js/
     data.js                ⭐ jediný zdroj čísel: PS.HEROES, PS.ATTACKS, PS.WEAPON_PERKS, PS.UPGRADES,
                               PS.POWERUPS, PS.ENEMIES, PS.BOSSES, PS.BALANCE, PS.STORAGE, PS.COLORS
+    figures.js             PS.Figures — kostra, krok a neonové pero společné všem postavám
+    figure-looks.js        PS.Figures.LOOKS — vzhled jednotlivých hrdinů a nepřátel
     ui.js                  PS.Keys + PS.UI (text/neon helpery, safeInset, PS.isTouch, goFullscreen)
     touch.js               PS.Touch — plovoucí joystick + sdílený stav pohybu
     leaderboard.js         PS.LB — klient globálního žebříčku (offline-safe)
@@ -72,9 +74,11 @@ Pravidla, která platí u každé změny (pořadí skriptů, `window.PS`, čísl
 
 1. **Komentáře a UI texty česky.** Hlavička každého souboru = blokový komentář `// ===` s rolí
    souboru.
-2. **Žádné externí assety.** Nová grafika = další `make*()` metoda v `BootScene`, kreslí se do
-   Canvas textury (`canvasTex(key, w, h, (ctx) => …)`) se sdílenými helpery `litEdge`, `vGrad`,
-   `groundShadow`, `rr`. Nový zvuk = další metoda v `PS.Audio` (oscilátory).
+2. **Žádné externí assety.** Nový hrdina nebo nepřítel = záznam v `figure-looks.js` (snímky
+   i animace z něj udělá `BootScene`; bez něj hra nenaběhne). Jiná nová grafika = další `make*()`
+   metoda v `BootScene`, kreslí se do Canvas textury (`canvasTex(key, w, h, (ctx) => …)`) se
+   sdílenými helpery `litEdge`, `vGrad`, `groundShadow`, `rr`. Nový zvuk = další metoda
+   v `PS.Audio` (oscilátory).
 3. **Výkon je first-class** (cíl 60 FPS při plném davu): object pooling přes Phaser groupy
    s `maxSize`, strop živých nepřátel, slučování XP gemů, pool plovoucích čísel poškození,
    throttle hit-zvuků. Při recyklaci pooled objektů **resetovat stavové efekty**

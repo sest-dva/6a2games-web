@@ -303,6 +303,10 @@ PS.LEVEL_LOOK = {
   bossTint: 0xff9e9e,                                               // boss od 2. úrovně
 };
 
+// Animace hrdinů a nepřátel ve snímcích za sekundu; samotné snímky jsou v PS.Figures
+// (WALK = krok, STAND = pohupování ve stoje).
+PS.FIGURE_FPS = { walk: 8, stand: 1.8 };
+
 // ---------- Bossové (list „Bossové") ----------
 // Bossové chodí v tomhle pořadí podle časového plánu (bossFirst, bossInterval);
 // n-tý boss má sílu n × bossStrengthStep. Po Schýzovi cyklus pokračuje znovu

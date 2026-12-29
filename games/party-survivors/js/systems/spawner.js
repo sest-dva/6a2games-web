@@ -37,6 +37,7 @@ PS.Spawner = class Spawner {
     this.surgeUntil = 0;
     this.nextSurge = balance.surge.period * Phaser.Math.FloatBetween(balance.surge.firstAt.min, balance.surge.firstAt.max);
     this.nextHorde = balance.horde.period * Phaser.Math.FloatBetween(balance.horde.firstAt.min, balance.horde.firstAt.max);
+    this.spawnedEnemies = 0;  // kolik nepřátel už přišlo (podle toho začíná jejich krok)
     this.bossCount = 0;       // kolik bossů už přišlo
     this.nextBoss = balance.bossFirst; // čas příchodu dalšího bosse (s)
   }
@@ -141,8 +142,13 @@ PS.Spawner = class Spawner {
     const enemy = scene.enemies.get(x, y, texture);
     if (!enemy) return null;
     // Pool: group.get() recyklovanému spritu texturu NEnastaví — jinak by
-    // zůstal se skinem předchozího typu nepřítele.
+    // zůstal se skinem předchozího typu nepřítele. Běžící animace předchozího
+    // typu by novou texturu hned zase přepsala, proto napřed stop().
+    enemy.stop();
     enemy.setTexture(texture);
+    // krok začíná u každého dalšího nepřítele o snímek dál, ať dav nekráčí jako jeden
+    enemy.stepOffset = this.spawnedEnemies % PS.Figures.WALK.length;
+    this.spawnedEnemies++;
     scene.revive(enemy, x, y);
     enemy.setDepth(5);
 
@@ -212,7 +218,8 @@ PS.Spawner = class Spawner {
     const texture = 'boss-' + def.id;
     const boss = scene.enemies.get(bx, by, texture);
     if (!boss) return;
-    boss.setTexture(texture); // pool: viz spawnEnemyAt
+    boss.stop(); // pool: viz spawnEnemyAt
+    boss.setTexture(texture);
     scene.revive(boss, bx, by);
     boss.setDepth(6);
     boss.setScale(look.bossScale + (level - 1) * look.bossScalePerLevel);

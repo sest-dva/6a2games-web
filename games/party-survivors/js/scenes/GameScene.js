@@ -238,7 +238,11 @@ window.GameScene = class GameScene extends Phaser.Scene {
   // ---------- pohyb hráče a míření ----------
   movePlayer() {
     const now = this.gameTime;
-    if (now < this.playerStunUntil) { this.player.setVelocity(0, 0); return; } // hypnóza
+    if (now < this.playerStunUntil) { // hypnóza
+      this.player.setVelocity(0, 0);
+      this.animateFigure(this.player, false);
+      return;
+    }
     if (now < this.playerKbUntil) return; // letí od odhození
 
     const { x: vx, y: vy } = this.readMoveInput();
@@ -246,10 +250,19 @@ window.GameScene = class GameScene extends Phaser.Scene {
     const speed = this.stats.speed * (now < this.buffSpeedUntil ? 1 + this.buffSpeedBonus : 1);
     this.player.setVelocity(vx / len * speed, vy / len * speed);
     if (vx !== 0) this.player.setFlipX(vx < 0);
+    this.animateFigure(this.player, vx !== 0 || vy !== 0);
     if (vx !== 0 || vy !== 0) {
       this.facing.x = vx / len;
       this.facing.y = vy / len;
     }
+  }
+
+  // Pustí hrdinovi nebo nepříteli krok, nebo pohupování ve stoje. Bossové animace nemají.
+  animateFigure(sprite, isWalking) {
+    if (sprite.isBoss) return;
+    const key = (isWalking ? 'walk-' : 'stand-') + sprite.texture.key;
+    const startFrame = isWalking ? (sprite.stepOffset || 0) : 0; // hrdina posun kroku nemá
+    sprite.play({ key, startFrame }, true); // true = běžící animaci nevracet na začátek
   }
 
   // Požadovaný směr pohybu { x, y } (0 = stůj). Dotykový joystick má přednost
@@ -318,7 +331,11 @@ window.GameScene = class GameScene extends Phaser.Scene {
     const frozen = now < this.freezeUntil; // klíč-freeze
     this.enemies.children.iterate(e => {
       if (!e || !e.active) return;
-      if (frozen || now < (e.stunUntil || 0)) { e.setVelocity(0, 0); return; }
+      if (frozen || now < (e.stunUntil || 0)) {
+        e.setVelocity(0, 0);
+        this.animateFigure(e, false);
+        return;
+      }
       if (e.ringWall) { this.moveRingWallEnemy(e, now); return; }
       if (now < (e.kbUntil || 0)) return; // letí od knockbacku
       let speed = e.speed;
@@ -327,6 +344,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
       const d = Math.hypot(dx, dy) || 1;
       e.setVelocity(dx / d * speed, dy / d * speed);
       e.setFlipX(dx < 0);
+      this.animateFigure(e, true);
     });
   }
 
@@ -336,6 +354,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
   // Na slotu stojí a kouká do arény na hrdinu.
   moveRingWallEnemy(e, now) {
     const ARRIVED = 6;          // px od slotu = na místě
+    const STARTS_STEPPING = 14; // px — stojící se do slotu jen posune, krok začne až o tolik dál
     const INSIDE_MARGIN = 8;    // px — kdo je hlouběji uvnitř kruhu, jde nejdřív ven
     const ON_SLOT_ANGLE = 0.12; // rad — už je u svého úhlu, zbytek dojde přímo
     const MAX_ORBIT_STEP = 0.5; // rad — jak daleko po obvodu míří další mezicíl
@@ -343,6 +362,10 @@ window.GameScene = class GameScene extends Phaser.Scene {
 
     const toSlotX = e.ringX - e.x, toSlotY = e.ringY - e.y;
     const toSlot = Math.hypot(toSlotX, toSlotY);
+    // Smršťující se aréna a tlačenice stojícího pořád postrkují kousek za ARRIVED; bez druhé meze
+    // by cukal mezi stáním a krokem.
+    const isStanding = e.anims.getName().startsWith('stand-');
+    this.animateFigure(e, toSlot > (isStanding ? STARTS_STEPPING : ARRIVED));
     if (toSlot <= ARRIVED) { e.setVelocity(0, 0); e.setFlipX(this.player.x < e.x); return; }
 
     const balance = PS.BALANCE;
