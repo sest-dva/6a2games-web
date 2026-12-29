@@ -39,7 +39,7 @@
 
     a { color: inherit; text-decoration: none; }
 
-    /* ==== Pozadí: rastr teček, přes který pomalu přechází světlejší vlna ==== */
+    /* ==== Pozadí: barevný rastr teček, přes který pomalu přechází světlejší vlna ==== */
     .backdrop {
       position: fixed;
       inset: 0;
@@ -49,28 +49,37 @@
       background: radial-gradient(60% 70% at 72% 50%, rgba(0, 255, 76, .09), transparent 70%), var(--black);
     }
 
+    /* Tečky mají barvu přechodu shora dolů (růžová → fialová → tyrkysová → --green z loga);
+       přechod prosvítá jen tam, kde je v masce tečka. */
     .backdrop::before, .backdrop::after {
       content: "";
       position: absolute;
       inset: 0;
-      background-image: radial-gradient(circle, #fff 1.3px, transparent 1.7px);
-      background-size: 22px 22px;
+      background: linear-gradient(170deg, #ff4fd8 0%, #9d6bff 35%, #3de8e0 65%, var(--green) 100%);
+      -webkit-mask-image: radial-gradient(circle, #000 1.3px, transparent 1.7px);
+      mask-image: radial-gradient(circle, #000 1.3px, transparent 1.7px);
+      -webkit-mask-size: 22px 22px;
+      mask-size: 22px 22px;
     }
 
-    .backdrop::before { opacity: .07; }
+    .backdrop::before { opacity: .11; }
 
+    /* Vlna: druhá vrstva masky je šikmý pruh; průnik (intersect) s tečkami rozsvítí jen tečky
+       pod pruhem. Pruh jede, rastr teček (první vrstva, pozice 0 0) stojí. */
     .backdrop::after {
-      opacity: .34;
-      -webkit-mask-image: linear-gradient(112deg, transparent 30%, #000 50%, transparent 70%);
-      mask-image: linear-gradient(112deg, transparent 30%, #000 50%, transparent 70%);
-      -webkit-mask-size: 300% 100%;
-      mask-size: 300% 100%;
+      opacity: .54;
+      -webkit-mask-image: radial-gradient(circle, #000 1.3px, transparent 1.7px), linear-gradient(112deg, transparent 30%, #000 50%, transparent 70%);
+      mask-image: radial-gradient(circle, #000 1.3px, transparent 1.7px), linear-gradient(112deg, transparent 30%, #000 50%, transparent 70%);
+      -webkit-mask-size: 22px 22px, 300% 100%;
+      mask-size: 22px 22px, 300% 100%;
+      -webkit-mask-composite: source-in;
+      mask-composite: intersect;
       animation: wave 10s linear infinite;
     }
 
     @keyframes wave {
-      from { -webkit-mask-position: 150% 0; mask-position: 150% 0; }
-      to { -webkit-mask-position: -50% 0; mask-position: -50% 0; }
+      from { -webkit-mask-position: 0 0, 150% 0; mask-position: 0 0, 150% 0; }
+      to { -webkit-mask-position: 0 0, -50% 0; mask-position: 0 0, -50% 0; }
     }
 
     /* ==== Rozložení: značka a seznam her vlevo, velká obrazovka vpravo ==== */
@@ -93,17 +102,58 @@
     .screen { grid-column: 2; grid-row: 1 / -1; }
 
     /* ==== Značka: zátka točící se jako mince, nápis a tlačítko zvuku ==== */
-    .coin { perspective: 600px; flex: none; }
+    .coin {
+      --cap-size: clamp(56px, 6.6vw, 104px);
+      --cap-half-thickness: .045;   /* polovina tloušťky mince jako díl průměru */
+      --spin-duration: 7s;          /* otáčka mince; podle ní počítá čtvrtiny i odlesk */
+      flex: none;
+      perspective: 600px;
+      filter: drop-shadow(0 8px 22px rgba(0, 0, 0, .55)) drop-shadow(0 0 18px rgba(0, 255, 76, .22));
+    }
 
+    /* Prostorová mince: devět vrstev loga za sebou (--layer od 4 = líc po −4 = rub) dává při
+       otáčení vidět tloušťku okraje. Rub je otočený, ať je logo zezadu čitelné, ne zrcadlově. */
     .cap {
-      display: block;
-      width: clamp(56px, 6.6vw, 104px);
+      position: relative;
+      width: var(--cap-size);
       aspect-ratio: 1;
-      filter: drop-shadow(0 8px 22px rgba(0, 255, 76, .28));
-      animation: spin 7s linear infinite;
+      transform-style: preserve-3d;
+      animation: spin var(--spin-duration) linear infinite;
+    }
+
+    .cap img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      --layer-z: calc(var(--cap-size) * var(--cap-half-thickness) * var(--layer) / 4);
+      transform: translateZ(var(--layer-z));
+    }
+
+    .cap-edge { filter: brightness(.42) saturate(.6); }
+    /* transform se nesčítá s pravidlem pro všechny vrstvy, proto se posun do hloubky opakuje */
+    .cap .cap-back { filter: brightness(.8); transform: translateZ(var(--layer-z)) rotateY(180deg); }
+
+    /* Odlesk přejíždí po líci v souladu s otáčením: čelem uprostřed, k hraně odjede, zezadu přijede.
+       Leží o pixel nad lícem a je ořezaný kruhem (maska tvarem loga by z file:// nefungovala);
+       přejede i průhledné plochy uvnitř loga, takže se leskne celá zátka. */
+    .cap-shine {
+      position: absolute;
+      inset: 0;
+      transform: translateZ(calc(var(--cap-size) * var(--cap-half-thickness) + 1px));
+      backface-visibility: hidden;
+      background: linear-gradient(105deg, transparent 36%, rgba(255, 255, 255, .7) 50%, transparent 64%) 0 0 / 300% 100% no-repeat;
+      clip-path: circle(46% at 50% 50%);
+      animation: shine var(--spin-duration) linear infinite;
     }
 
     @keyframes spin { to { transform: rotateY(360deg); } }
+    @keyframes shine {
+      0% { background-position: 50% 0; }
+      25% { background-position: -10% 0; }
+      75% { background-position: 110% 0; }
+      100% { background-position: 50% 0; }
+    }
 
     .wordmark {
       font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
@@ -216,6 +266,9 @@
     }
 
     .clip.active { opacity: 1; transform: scale(1); }
+    /* Pong celý, bez ořezu: pálky jsou u krajů hřiště a černé pozadí hry splyne s obrazovkou.
+       Hřiště nahoře, ať ho popis hry dole nezakryje (na mobilu na výšku by zakryl pálky). */
+    .clip[data-for="pong"] { object-fit: contain; object-position: center top; }
 
     .screen-display::after {
       content: "";
@@ -357,7 +410,7 @@
       .picker { order: 3; }
       .footer { order: 4; justify-content: center; padding-top: 4px; }
       .wordmark { font-size: clamp(38px, 12vw, 54px); }
-      .cap { width: 74px; }
+      .coin { --cap-size: 74px; }
       .details { right: 16px; bottom: 82px; }
       .details h2 { font-size: clamp(30px, 10vw, 44px); }
       .play-button { left: 16px; right: 24px; bottom: 18px; justify-content: center; }
@@ -369,7 +422,7 @@
     /* ==== Mobil na šířku ==== */
     @media (max-height: 480px) and (orientation: landscape) {
       .layout { padding: 10px var(--edge); gap: 6px 22px; grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr); }
-      .cap { width: 46px; }
+      .coin { --cap-size: 46px; }
       .wordmark { font-size: 34px; }
       #sound-toggle { width: 34px; height: 34px; }
       #sound-toggle svg { width: 18px; height: 18px; }
@@ -390,6 +443,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
+      .cap-shine { display: none; }
       .backdrop::after, .cap, .picker-label i, .menu-item.selected::after, .menu-item.selected .rotation-progress { animation: none; }
       .sweep.running, .details > .active { animation: none; }
       .clip { transition: opacity .2s; transform: none; }
@@ -401,7 +455,20 @@
 
   <div class="layout">
     <header class="brand">
-      <div class="coin"><img class="cap" src="media/zatka.svg" alt=""></div>
+      <div class="coin" aria-hidden="true">
+        <div class="cap">
+          <img class="cap-front" src="media/zatka.svg" alt="" style="--layer: 4">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: 3">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: 2">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: 1">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: 0">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: -1">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: -2">
+          <img class="cap-edge" src="media/zatka.svg" alt="" style="--layer: -3">
+          <img class="cap-back" src="media/zatka.svg" alt="" style="--layer: -4">
+          <div class="cap-shine"></div>
+        </div>
+      </div>
       <h1 class="wordmark"><span>6<b>&amp;</b>2</span><span>Games</span></h1>
       <button id="sound-toggle" type="button" aria-label="Ztišit zvuk" aria-pressed="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true">
@@ -590,6 +657,7 @@
         });
         item.addEventListener('focus', () => select(item));
         item.addEventListener('click', event => {
+          if (isOpeningElsewhere(event)) return; // nový panel nebo okno otevře prohlížeč sám
           // detail 0 = kliknutí bez myši a prstu (Enter, čtečka obrazovky): vybraná je už fokusem
           const launch = event.detail === 0 || pressedWhileSelected;
           pressedWhileSelected = false;

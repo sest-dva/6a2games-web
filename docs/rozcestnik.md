@@ -8,8 +8,13 @@ kolech; zadání, rozhodnutí a náhledy jsou mimo git v `_interni/vzhled/` (eta
 
 ## Stránka
 
-- Vlevo značka (zátka `media/zatka.svg` točící se jako mince, nápis, tlačítko zvuku), seznam her
-  a patička; vpravo velká obrazovka s klipem vybrané hry, názvem, větou, štítky a tlačítkem HRÁT.
+- Vlevo značka (zátka `media/zatka.svg` točící se jako plastická mince, nápis, tlačítko zvuku),
+  seznam her a patička; vpravo velká obrazovka s klipem vybrané hry, názvem, větou, štítky
+  a tlačítkem HRÁT. Pozadí: rastr teček v barvách přechodu (růžová → zelená z loga) s pomalou vlnou.
+- Prostorovou minci tvoří vrstvy téhož loga posunuté do hloubky (`--layer`) a odlesk; velikost,
+  tloušťku a rychlost otáčky řídí proměnné na `.coin` (`--cap-size`, `--cap-half-thickness`,
+  `--spin-duration`). Neověřeno: starší Safari na iPhonu může 3D vrstvy pod stínem `.coin` zploštit
+  — kdyby se mince točila jako placka, přesunout stín mimo 3D.
   Na mobilu na výšku pod sebou značka → obrazovka → seznam → patička; mobil na šířku má vlastní
   zhuštěné rozměry. Rozcestník nesmí vypadat jako žádná z her (každá hra má vlastní styl).
 - Písma **Barlow Condensed** (nápisy, seznam, štítky) a **Barlow** (text) z `vendor/fonts/` — umí
@@ -25,10 +30,14 @@ kolech; zadání, rozhodnutí a náhledy jsou mimo git v `_interni/vzhled/` (eta
   na hru), klip `.clip[data-for]` na obrazovce a popis `.details > [data-for]` (název, věta,
   štítky). **První položka je hlavní hra** — je vybraná po načtení. Při vydání Bedny se stane
   hlavní ona (položka nahoru); o nevydané hře na webu ani zmínka.
-- Klip = krátké video ze skutečné hry v `media/` (cíl do 1 MB) s úvodním snímkem (`poster`).
-  Stahuje se až po načtení stránky a jen u vybrané hry; při nastavení „omezit pohyb" se nestahuje
-  vůbec a zůstane snímek. Klipy se nahrávají nástrojem `_interni/vzhled/nastroje/zaznam-her.js`
-  (mimo git; klip Party Survivors bez herní lišty má v názvu `-cisty`).
+- Klip = krátké video ze skutečné hry v `media/` (do 2 MB — rozhodnutí uživatele kvůli ostrosti;
+  vyzkouší načítání na mobilních datech, kdyby bylo pomalé, zmenšit obrazovku) s úvodním snímkem
+  (`poster`) = první obrázek klipu, ať na něj klip plynule navazuje. Stahuje se až po načtení
+  stránky a jen u vybrané hry; při nastavení „omezit pohyb" se nestahuje vůbec a zůstane snímek.
+- Klipy nahrává `_interni/vzhled/nastroje/zaznam-ukazek.js` (mimo git): Party Survivors přiblížený
+  výřez kolem hrdiny bez herní lišty, Pong hra ve dvou, kde obě pálky řídí automat (výměna bez
+  ztraceného bodu). Kontrola klipu očima: `nastroje/snimky-klipu.js`. Pong se na obrazovce ukazuje
+  celý (`object-fit: contain`), ostatní klipy ji vyplní.
 
 ## Ovládání
 

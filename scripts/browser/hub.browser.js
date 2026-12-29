@@ -1,7 +1,7 @@
 // Rozcestník: výběr hry, spuštění, samo-střídání, zvuk po prvním gestu a návrat ze hry
 // (viz docs/rozcestnik.md).
 'use strict';
-/* global window, document, history, MenuSound -- funkce předané do page.evaluate běží v prohlížeči */
+/* global window, document, history, MouseEvent, MenuSound -- funkce předané do page.evaluate běží v prohlížeči */
 const assert = require('node:assert/strict');
 const { describe } = require('node:test');
 const { browserTest } = require('./browser-test');
@@ -70,6 +70,18 @@ async function markHubForRestoreCheck(page) {
   await page.evaluate(() => { window.isRememberedPage = true; });
 }
 
+// Chrome zahodí uložené stránky, když počítači dochází paměť. To je vlastnost počítače, na kterém
+// testy běží, ne chyba stránky — návrat z paměti se pak ověřit nedá (viz test níž).
+const LOW_MEMORY_REASON = 'CacheLimitPrunedOnCriticalMemoryPressure';
+
+class HubNotRememberedError extends Error {
+  /** @param {string[]} reasons důvody od Chromu, proč stránku do paměti neuložil @param {Error} cause */
+  constructor(reasons, cause) {
+    super(`Rozcestník se neobnovil z paměti prohlížeče: ${reasons.join(', ') || 'důvod neznámý'}`, { cause });
+    this.reasons = reasons;
+  }
+}
+
 // Když prohlížeč stránku do paměti neuložil, test to řekne i s důvodem od Chromu.
 async function goBackToRememberedHub(page) {
   const session = await page.context().newCDPSession(page);
@@ -83,8 +95,7 @@ async function goBackToRememberedHub(page) {
   try {
     await page.waitForFunction(() => window.isRememberedPage === true);
   } catch (err) {
-    throw new Error(`Rozcestník se neobnovil z paměti prohlížeče: ${notCachedReasons.join(', ') || 'důvod neznámý'}`,
-      { cause: err });
+    throw new HubNotRememberedError(notCachedReasons, err);
   } finally {
     await session.detach().catch(() => { /* stránka mezitím zanikla */ });
   }
@@ -202,6 +213,26 @@ describe('rozcestník', { concurrency: 4 }, () => {
       assert.equal(await readSelectedGame(page), PONG);
     });
 
+  browserTest('Ctrl+kliknutí na nevybranou hru ji nechá otevřít v novém panelu',
+    { device: PC, path: HUB }, async page => {
+      // Posluchač na dokumentu přijde na řadu až po stránce: zapíše, jestli stránka otevření
+      // zakázala, a pak ho zakáže sám, ať test nikam neodchází.
+      await page.evaluate(() => {
+        document.addEventListener('click', event => {
+          window.clickBlockedByHub = event.defaultPrevented;
+          event.preventDefault();
+        });
+      });
+
+      await page.evaluate(game => {
+        const item = document.querySelector(`.menu-item[data-game="${game}"]`);
+        item.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true, detail: 1 }));
+      }, PONG);
+
+      assert.equal(await page.evaluate(() => window.clickBlockedByHub), false, 'stránka otevření v novém panelu zakázala');
+      assert.equal(await readSelectedGame(page), MAIN_GAME, 'Ctrl+kliknutí hru vybralo místo otevření');
+    });
+
   browserTest('ztišení vydrží nové načtení rozcestníku',
     { device: PC, path: HUB }, async page => {
       await page.locator('#sound-toggle').click();
@@ -256,7 +287,7 @@ describe('rozcestník', { concurrency: 4 }, () => {
     });
 
   browserTest('najetí myší hru vybere a kliknutí otevře; po návratu historií zvuk hraje a značka from-hub zmizí',
-    { device: PC, path: HUB }, async page => {
+    { device: PC, path: HUB }, async (page, t) => {
       const pong = await readItemCenter(page, PONG);
       await page.mouse.click(BLANK_SPOT.x, BLANK_SPOT.y);
 
@@ -271,7 +302,13 @@ describe('rozcestník', { concurrency: 4 }, () => {
       assert.equal(await readFromHubMark(page), '1');
 
       // návrat historií
-      await goBackToRememberedHub(page);
+      try {
+        await goBackToRememberedHub(page);
+      } catch (err) {
+        if (!(err instanceof HubNotRememberedError) || !err.reasons.includes(LOW_MEMORY_REASON)) throw err;
+        t.skip('počítači dochází paměť a Chrome uloženou stránku zahodil — návrat z paměti tu nejde ověřit');
+        return;
+      }
       assert.equal(await readFromHubMark(page), null);
       assert.ok(isHeard(await measureSettledLoudness(page)), 'zvuk po návratu nehraje');
     });

@@ -27,16 +27,17 @@ after(async () => {
  * @param {{ device: object, path: string,
  *   beforeLoad?: (page: import('playwright-core').Page, site: { baseUrl: string }) => Promise<void> }} setup
  *   path je cesta na místním webu, nebo celá adresa, kterou beforeLoad podstrčí
- * @param {(page: import('playwright-core').Page) => Promise<void>} scenario
+ * @param {(page: import('playwright-core').Page, t: import('node:test').TestContext) => Promise<void>} scenario
+ *   t jen pro případ, že scénář musí test přeskočit (t.skip) kvůli prostředí, ne kvůli stránce
  */
 function browserTest(name, { device, path, beforeLoad }, scenario) {
-  test(name, async () => {
+  test(name, async t => {
     const site = await sharedSite();
     const { page, errors } = await openTab(site, device);
     try {
       if (beforeLoad) await beforeLoad(page, site);
       await page.goto(new URL(path, site.baseUrl).href, { waitUntil: 'load' });
-      await scenario(page);
+      await scenario(page, t);
     } catch (err) {
       // Scénář často jen vyprší; skutečná příčina bývá v chybách, které stránka ohlásila.
       if (errors.length) throw new Error(`${err.message}\nChyby stránky:\n${errors.join('\n')}`, { cause: err });

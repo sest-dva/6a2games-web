@@ -175,8 +175,10 @@ Reakce z každého kola zapsat k náhledům hned, ať je nesmaže shrnutí konve
 
 Kde co leží (mimo git): zadání, rozhodnutí a reakce uživatele `_interni/vzhled/zadani.md`, náhledy
 `_interni/vzhled/<etapa>/kolo-N/`, nástroje `_interni/vzhled/nastroje/` — `zaznam-her.js` záběry
-a klipy ze skutečných her, `snimky-nahledu.js` snímky náhledu ve třech velikostech (PC, mobil na
-výšku, mobil na šířku), `overeni-nahledu.js` chování náhledu.
+a klipy ze skutečných her pro náhledy, `zaznam-ukazek.js` ukázky her pro rozcestník,
+`snimky-klipu.js` snímky z klipu ke kontrole, `snimky-nahledu.js` snímky náhledu a `snimky-webu.js`
+snímky postaveného rozcestníku ve třech velikostech (PC, mobil na výšku, mobil na šířku),
+`overeni-nahledu.js` chování náhledu.
 
 ### Náhradní ověření
 
