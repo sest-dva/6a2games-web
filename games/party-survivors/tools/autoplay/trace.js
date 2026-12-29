@@ -101,7 +101,7 @@ window.PSTrace = (function () {
       at: offset(boss, game.player), name: boss.bossName, mechanic: boss.mechanic,
       hp: Math.round(boss.hp), maxHp: boss.maxHp, dmg: boss.dmg,
       speed: boss.speed, speedShare: round2(speedShare(game, boss)),
-      halfSize: halfSize(PS.BALANCE.bodies.boss, boss.scaleX),
+      halfSize: halfSize(PS.BALANCE.bodies.boss, PS.bossSize(boss.level)),
       sinceAttackMs: Math.round(boss.attackAcc * 1000), // jak dlouho boss nabíjí další útok
     };
   }

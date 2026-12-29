@@ -1,16 +1,16 @@
 // ============================================================
 // PS.Figures.LOOKS — jak vypadá který hrdina a nepřítel
 // ------------------------------------------------------------
-// Kostru, krok a neonové pero má figures.js; tady je jen to, čím se postavy liší. Nová postava =
-// nový záznam s id z PS.HEROES nebo PS.ENEMIES. Kresebné funkce dostávají (ctx, joints, pen):
-// klouby těla v daném snímku a pero, které části obarví. Souřadnice jsou v jednotkách kostry od
-// chodidel, osa y míří dolů.
+// Kostru, krok a neonové pero má figures.js; tady je jen to, čím se postavy liší (bossové mají
+// boss-looks.js). Nová postava = nový záznam s id z PS.HEROES nebo PS.ENEMIES. Kresebné funkce
+// dostávají (ctx, joints, pen): klouby těla v daném snímku a pero, které části obarví. Souřadnice
+// jsou v jednotkách kostry od chodidel, osa y míří dolů.
 // ============================================================
 window.PS = window.PS || {};
 
 PS.Figures.LOOKS = (() => {
   'use strict';
-  const { TAU, DARK, capsule, roundRect, headPath, glow, ink } = PS.Figures.tools;
+  const { TAU, DARK, capsule, roundRect, headPath, glow, ink, dots } = PS.Figures.tools;
   const INK = '#1a0d12';                                           // oči, obočí, obroučky
   const MOUTH = '#3d1c18';                                         // ne úplně černá, v malém by to byla skvrna
   const HEAD_OUTLINE = '#ffb38a';                                  // obrys hlavy, společný skoro všem
@@ -29,8 +29,14 @@ PS.Figures.LOOKS = (() => {
   //             v lokti (nepovinné)
   // Nepovinné:
   //   enemy       true = kreslí se tlumeným perem nepřátel
+  //   boss        true = kreslí se perem bossů (do obrázku s víc body, viz BOSS_DENSITY)
   //   build       proporce těla (AVERAGE_BUILD ve figures.js)
   //   torsoShape  jiný tvar trupu než tričko (bunda, šaty, hrb)
+  //   armFill     barva výplně paží (holé ruce)
+  //   hasLettering  true = má nápis, který by zrcadlově nešel přečíst; snímky pro pohled doleva se
+  //               kreslí zvlášť (isMirrored)
+  //   drawWhole   vlastní kresba místo kostry i stínu na podlaze: (ctx, phase, pen), phase = 0–1
+  //               průběh pohybu; z povinných polí pak stačí layout
   //   kresba navíc, v pořadí, v jakém se kreslí: behindBody (batoh), torsoDetails (oblečení),
   //               behindHead (vlasy za hlavou), headTop (účes nebo čepice), face, held (věc v ruce)
   // Skupina postav v jednom obrázku má jen layout, enemy a members: záznamy jednotlivých postav,
@@ -44,10 +50,6 @@ PS.Figures.LOOKS = (() => {
       ctx.moveTo(center.x + dx + r, center.y + dy);
       ctx.arc(center.x + dx, center.y + dy, r, 0, TAU);
     });
-  }
-  function dots(ctx, points, color) {                              // points = [x, y, poloměr]
-    ctx.fillStyle = color;
-    points.forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); });
   }
   const pupils = (ctx, { x: hx, y: hy }) => dots(ctx, [[hx + 0.6, hy + 0.7, 0.8], [hx + 4.4, hy + 0.7, 0.75]], INK);
   /** Oči a obočí; browTilt > 0 = zamračené, < 0 = zvednuté. */

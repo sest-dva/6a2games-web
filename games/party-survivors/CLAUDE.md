@@ -3,8 +3,8 @@
 ## Pravidla kódu (kousnou i u malé změny)
 
 - **Pořadí `<script>` tagů v `partysurvivors.html` je závazné** (Phaser → data → figures →
-  figure-looks → ui → touch → leaderboard → audio → playlist → music → systems → scenes → main),
-  žádné ES moduly. Nový soubor = tag na správné místo, jinak nic nejede.
+  figure-looks → boss-looks → ui → touch → leaderboard → audio → playlist → music → systems →
+  scenes → main), žádné ES moduly. Nový soubor = tag na správné místo, jinak nic nejede.
 - **Vše visí na `window.PS`** (každý soubor začíná `window.PS = window.PS || {};`); scény se věší
   na `window` a samy registrují do `PS.scenes`, `main.js` z toho staví hru.
 - **Čísla jen v `js/data.js`** (`PS.ATTACKS`, `PS.BALANCE`, `PS.HEROES`, `PS.ENEMIES`,

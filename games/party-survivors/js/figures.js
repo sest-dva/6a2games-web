@@ -1,11 +1,12 @@
 // ============================================================
-// PS.Figures — neonová kresba hrdinů a nepřátel
+// PS.Figures — neonová kresba hrdinů, nepřátel a bossů
 // ------------------------------------------------------------
 // Všechny postavy sdílí jednu kostru a jeden krok; čím se liší (barvy, proporce, hlava, oblečení,
-// co drží), říká tabulka PS.Figures.LOOKS ve figure-looks.js. Snímky z kresby skládá BootScene.
+// co drží), říká tabulka PS.Figures.LOOKS: hrdinové a nepřátelé ve figure-looks.js, bossové
+// v boss-looks.js. Snímky z kresby skládá BootScene.
 // Pohyb je záměrně skokový jako ve starých hrách: snímky se neprolínají.
 // Postava kouká doprava (doleva ji otáčí hra) a její střed leží ve středu obrázku — od něj hra
-// počítá zásahovou plochu. Bossové tuhle kresbu nemají, kreslí je BootScene.
+// počítá zásahovou plochu.
 // ============================================================
 window.PS = window.PS || {};
 
@@ -14,6 +15,7 @@ PS.Figures = (() => {
   const TAU = Math.PI * 2;
   const DARK = '#0b0614';             // výplň neonových částí
   const STRIDE = 4.2;                 // o kolik jde chodidlo dopředu a dozadu
+  const BOSS_DENSITY = 2;             // obrázek bosse má tolikrát víc bodů než na obrazovce, ať je ostrý
 
   // ---------- snímky pohybu ----------
   // stride: 1 = přední noha vpředu, −1 = vzadu, 0 = nohy u sebe · lift: o kolik je tělo výš
@@ -40,11 +42,15 @@ PS.Figures = (() => {
   const HEAD_RADIUS = 7, NECK = 9;                                 // NECK = od ramen ke středu hlavy
   // Proporce proti průměrné postavě. legs: délka nohou i kroku · torso: délka trupu i paží
   // width: šířka trička a rozestup rukou a nohou (vlastní torsoShape si šířku určuje sám)
-  // lean: o kolik jsou ramena před boky · headDrop: o kolik je hlava níž (shrbená postava)
-  const AVERAGE_BUILD = { legs: 1, torso: 1, width: 1, lean: 0, headDrop: 0 };
+  // armWidth: tloušťka paží · lean: o kolik jsou ramena před boky
+  // headDrop: o kolik je hlava níž (shrbená postava)
+  const AVERAGE_BUILD = { legs: 1, torso: 1, width: 1, armWidth: 1, lean: 0, headDrop: 0 };
 
-  /** Klouby postavy s danou tabulkou vzhledu v daném snímku pohybu. */
-  function jointsOf(look, move) {
+  /**
+   * Klouby postavy s danou tabulkou vzhledu v daném snímku pohybu. Nese i to, co ke kresbě
+   * potřebují funkce z tabulky: width, armWidth a isMirrored (viz draw).
+   */
+  function jointsOf(look, move, isMirrored) {
     const build = { ...AVERAGE_BUILD, ...look.build };
     const hip = { x: 0, y: -LEG_LENGTH * build.legs - move.lift };
     const shoulder = { x: build.lean, y: hip.y - TORSO_LENGTH * build.torso };
@@ -71,7 +77,7 @@ PS.Figures = (() => {
     const { angle, bend, swings } = look.frontArm;
 
     return {
-      hip, shoulder, head, width: build.width,
+      hip, shoulder, head, width: build.width, armWidth: build.armWidth, isMirrored,
       backLeg: leg(-1, 'back'), frontLeg: leg(1, 'front'),
       backArm: arm(-6.2, -0.05 + swing),
       // přední ruka se houpe proti zadní; kdo v ní něco drží před sebou, ten s ní nehýbe
@@ -136,13 +142,23 @@ PS.Figures = (() => {
   function ink(ctx, width, color, draw) {
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); draw(); ctx.stroke();
   }
+  function dots(ctx, points, color) {                              // points = [x, y, poloměr]
+    ctx.fillStyle = color;
+    points.forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); });
+  }
 
-  // Hrdinové svítí naplno, nepřátelé tlumeně, ať hrdina v davu nezapadne.
+  // Hrdinové a bossové svítí naplno, nepřátelé tlumeně, ať hrdina v davu nezapadne.
   // dim: ztlumení barev obrysů (0 = jak jsou) · width: násobek tloušťky obrysu
   // blur: dosah záře v bodech obrázku (zvětšení kostry na něj nepůsobí)
   // fillDim: ztlumení ploch bez záře · groundShadow: barva stínu na podlaze 'r,g,b'
   const HERO_PEN = { dim: 0, width: 1, blur: 5, fillDim: 0, groundShadow: '255,43,214' };
   const ENEMY_PEN = { dim: 0.2, width: 0.62, blur: 2.2, fillDim: 0.22, groundShadow: '0,0,0' };
+  const BOSS_PEN = { dim: 0, width: 0.62, blur: 13, fillDim: 0.08, groundShadow: '255,40,60' };
+
+  const penStyleOf = look => {
+    if (look.boss) return BOSS_PEN;
+    return look.enemy ? ENEMY_PEN : HERO_PEN;
+  };
 
   function makePen(ctx, { dim, width, blur, fillDim, groundShadow }) {
     const lineColor = color => mix(color, DARK, dim);
@@ -196,13 +212,14 @@ PS.Figures = (() => {
 
   // Od nejvzdálenější části k nejbližší. Kresba navíc (detail) je v tabulce vzhledu nepovinná.
   function drawFigure(ctx, joints, look, pen) {
-    const { colors } = look;
+    const { colors } = look, { armWidth } = joints;
+    const armFill = look.armFill && pen.dimmed(look.armFill);      // bez armFill tmavá jako ostatní části
     const leg = ({ top, knee, foot }, color) => {
       pen.part(() => limbPath(ctx, top, knee, foot, 2.7, 2.4), color);
       pen.part(() => shoePath(ctx, foot), colors.shoes, 2.2);
     };
     const arm = ({ top, elbow, hand }, color) =>
-      pen.part(() => limbPath(ctx, top, elbow, hand, 2.5, 2.1), color, 2.4);
+      pen.part(() => limbPath(ctx, top, elbow, hand, 2.5 * armWidth, 2.1 * armWidth), color, 2.4, armFill);
     const detail = name => { if (look[name]) look[name](ctx, joints, pen); };
 
     drawGroundShadow(ctx, pen);
@@ -221,9 +238,9 @@ PS.Figures = (() => {
   }
 
   return {
-    LOOKS: {},                                                     // nahradí figure-looks.js
-    tools: { TAU, DARK, capsule, roundRect, headPath, glow, ink },  // kreslicí pomůcky pro LOOKS
-    STAND, WALK,
+    LOOKS: {},                                                     // naplní figure-looks.js a boss-looks.js
+    tools: { TAU, DARK, capsule, roundRect, headPath, glow, ink, dots },  // kreslicí pomůcky pro LOOKS
+    STAND, WALK, BOSS_DENSITY,
 
     /** Rozměry jednoho snímku postavy v px. */
     sizeOf(id) {
@@ -231,14 +248,18 @@ PS.Figures = (() => {
       return { width, height };
     },
 
+    /** Má postava čitelný nápis, a tedy i vlastní snímky pro pohled doleva? */
+    hasLettering: id => !!PS.Figures.LOOKS[id].hasLettering,
+
     /**
-     * Nakreslí postavu (id hrdiny nebo nepřítele) do levého horního rohu ctx.
+     * Nakreslí postavu (id hrdiny, nepřítele nebo bosse) do levého horního rohu ctx.
      * moves = snímky jednoho pohybu (STAND, nebo WALK), index = který z nich.
+     * isMirrored = snímek hra ukáže zrcadlově; nápisy se kreslí pozpátku, ať pak jdou přečíst.
      */
-    draw(ctx, id, moves, index) {
+    draw(ctx, id, moves, index, isMirrored = false) {
       const look = PS.Figures.LOOKS[id];
       const { footX, footY, scale } = look.layout;
-      const pen = makePen(ctx, look.enemy ? ENEMY_PEN : HERO_PEN);
+      const pen = makePen(ctx, penStyleOf(look));
       const members = look.members || [{ look, x: 0, frameShift: 0 }];
       ctx.save();
       ctx.translate(footX, footY); ctx.scale(scale, scale);
@@ -246,7 +267,8 @@ PS.Figures = (() => {
       members.forEach(({ look: memberLook, x, frameShift }) => {
         const move = moves[(index + frameShift) % moves.length];
         ctx.save(); ctx.translate(x, 0);
-        drawFigure(ctx, jointsOf(memberLook, move), memberLook, pen);
+        if (memberLook.drawWhole) memberLook.drawWhole(ctx, index / moves.length, pen);
+        else drawFigure(ctx, jointsOf(memberLook, move, isMirrored), memberLook, pen);
         ctx.restore();
       });
       ctx.restore();

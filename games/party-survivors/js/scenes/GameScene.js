@@ -205,6 +205,10 @@ window.GameScene = class GameScene extends Phaser.Scene {
       tint: PS.COLORS.confetti, emitting: false,
     }).setDepth(20);
     this.damageTextPool = []; // pool plovoucích čísel poškození
+    // zesvětlení zasaženého bosse: jeho obrázek podruhé přes něj, barvy se sečtou
+    this.bossFlash = this.add.image(0, 0, 'boss-' + PS.BOSSES[0].id)
+      .setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6).setDepth(7).setVisible(false);
+    this.bossFlashUntil = 0;
   }
 
   // ---------- smyčka ----------
@@ -233,6 +237,7 @@ window.GameScene = class GameScene extends Phaser.Scene {
     this.updateDots(dt);
     this.updateRegen(dt);
     this.updateImmortalLook();
+    this.updateBossFlash();
   }
 
   // ---------- pohyb hráče a míření ----------
@@ -257,11 +262,12 @@ window.GameScene = class GameScene extends Phaser.Scene {
     }
   }
 
-  // Pustí hrdinovi nebo nepříteli krok, nebo pohupování ve stoje. Bossové animace nemají.
+  // Pustí postavě krok, nebo pohupování ve stoje. Postava s nápisem má pro pohled doleva vlastní
+  // snímky, jinak by se nápis po otočení četl pozpátku (hrdina nápis nemá, hasLettering mu chybí).
   animateFigure(sprite, isWalking) {
-    if (sprite.isBoss) return;
-    const key = (isWalking ? 'walk-' : 'stand-') + sprite.texture.key;
-    const startFrame = isWalking ? (sprite.stepOffset || 0) : 0; // hrdina posun kroku nemá
+    const side = sprite.hasLettering && sprite.flipX ? 'left-' : '';
+    const key = (isWalking ? 'walk-' : 'stand-') + side + sprite.texture.key;
+    const startFrame = isWalking ? (sprite.stepOffset || 0) : 0; // hrdina ani boss posun kroku nemají
     sprite.play({ key, startFrame }, true); // true = běžící animaci nevracet na začátek
   }
 
@@ -1521,10 +1527,22 @@ window.GameScene = class GameScene extends Phaser.Scene {
     });
   }
 
-  // bílý záblesk po zásahu, pak zpět barva úrovně nepřítele
+  // Záblesk po zásahu: nepřítel zbělá a pak se mu vrátí barva jeho úrovně. Boss jen zesvětlí, bílý
+  // by při rychlých útocích nebyl skoro vidět; světlo přes něj řídí updateBossFlash.
   flashHit(enemy) {
+    const FLASH_MS = 60;
+    if (enemy.isBoss) { this.bossFlashUntil = this.gameTime + FLASH_MS; return; }
     enemy.setTintFill(0xffffff);
-    this.time.delayedCall(60, () => { if (enemy.active) PS.restoreTint(enemy); });
+    this.time.delayedCall(FLASH_MS, () => { if (enemy.active) PS.restoreTint(enemy); });
+  }
+
+  updateBossFlash() {
+    const boss = this.bossFight && this.bossFight.boss;
+    const isLit = !!boss && boss.active && this.gameTime < this.bossFlashUntil;
+    this.bossFlash.setVisible(isLit);
+    if (!isLit) return;
+    this.bossFlash.setTexture(boss.texture.key, boss.frame.name)
+      .setPosition(boss.x, boss.y).setScale(boss.scaleX).setFlipX(boss.flipX);
   }
 
   // plovoucí čísla poškození (pool, jen přímé zásahy)

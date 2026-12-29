@@ -168,6 +168,17 @@ const removeAllEnemies = page => page.evaluate(() => {
   });
 });
 
+/** Postaví do prázdné arény bosse s daným id a úrovní; předchozí souboj ukončí. */
+async function placeBoss(page, { id = 'kato', level = 1 } = {}) {
+  await removeAllEnemies(page);
+  await page.evaluate(({ bossId, bossLevel }) => {
+    const game = window.__psGame.scene.getScene('Game');
+    if (game.bossFight) game.endBossFight();
+    game.startBossFight(game.player.x, game.player.y);
+    game.spawner.placeBoss(PS.BOSSES.find(boss => boss.id === bossId), bossLevel, PS.BALANCE.bossStrengthStep);
+  }, { bossId: id, bossLevel: level });
+}
+
 async function openSettingsFromPause(page) {
   await pressKey(page, PAUSE_KEY);
   await page.evaluate(() => window.__psGame.scene.getScene('HUD').openSettings());
@@ -442,7 +453,7 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     assert.equal(await readAnimation(), 'stand-' + enemyTexture);
   });
 
-  browserTest('boss, který převezme místo po kráčejícím nepříteli, má vlastní obrázek', ON_PC, async page => {
+  browserTest('boss, který převezme místo po kráčejícím nepříteli, má vlastní obrázek a krok', ON_PC, async page => {
     await startGame(page);
     await removeAllEnemies(page);
     await page.evaluate(() => {
@@ -465,9 +476,75 @@ describe('Party Survivors', { concurrency: 2 }, () => {
     await page.waitForTimeout(STEP_CHANGES_MS);
     const boss = await page.evaluate(() => {
       const { texture, anims } = window.__psGame.scene.getScene('Game').bossFight.boss;
-      return { hasOwnTexture: texture.key === 'boss-' + PS.BOSSES[0].id, isAnimated: anims.isPlaying };
+      const key = 'boss-' + PS.BOSSES[0].id;
+      return { hasOwnTexture: texture.key === key, isWalking: anims.getName() === 'walk-' + key && anims.isPlaying };
     });
-    assert.deepEqual(boss, { hasOwnTexture: true, isAnimated: false });
+    assert.deepEqual(boss, { hasOwnTexture: true, isWalking: true });
+  });
+
+  browserTest('tělo bosse je ve hře velké podle tabulky a na středu obrázku, vyšší úroveň je větší', ON_PC, async page => {
+    await startGame(page);
+    for (const level of [1, 2]) {
+      await placeBoss(page, { level });
+      await waitTwoFrames(page);
+      const { size, expected, offCenter } = await page.evaluate(bossLevel => {
+        const { boss } = window.__psGame.scene.getScene('Game').bossFight;
+        const { w, h } = PS.BALANCE.bodies.boss;
+        const growth = 1 + (bossLevel - 1) * PS.LEVEL_LOOK.bossScalePerLevel;
+        return {
+          size: [boss.body.width, boss.body.height], expected: [w * growth, h * growth],
+          offCenter: Math.hypot(boss.body.center.x - boss.x, boss.body.center.y - boss.y),
+        };
+      }, level);
+      size.forEach((side, i) => assert.ok(Math.abs(side - expected[i]) < 0.5, `úroveň ${level}: ${size}, čeká se ${expected}`));
+      assert.ok(offCenter < 3, `tělo je ${offCenter} px od středu obrázku`);
+    }
+  });
+
+  browserTest('boss s nápisem má pro pohled doleva vlastní snímky, ostatní bossové ne', ON_PC, async page => {
+    await startGame(page);
+    const readAnimations = async id => {
+      await placeBoss(page, { id });
+      return page.evaluate(() => {
+        const game = window.__psGame.scene.getScene('Game');
+        const { boss } = game.bossFight;
+        return [false, true].map(facesLeft => {
+          boss.anims.play('stand-' + boss.texture.key); // chybějící animaci hra tiše přeskočí a nechá předchozí
+          boss.setFlipX(facesLeft);
+          game.animateFigure(boss, true);
+          return boss.anims.getName();
+        });
+      });
+    };
+
+    assert.deepEqual(await readAnimations('rohony'), ['walk-boss-rohony', 'walk-left-boss-rohony']);
+    assert.deepEqual(await readAnimations('kato'), ['walk-boss-kato', 'walk-boss-kato']);
+  });
+
+  browserTest('zasažený boss jen krátce zesvětlí, běžný nepřítel zbělá', ON_PC, async page => {
+    await startGame(page);
+    await placeBoss(page);
+    const hit = await page.evaluate(strength => {
+      const game = window.__psGame.scene.getScene('Game');
+      const { boss } = game.bossFight;
+      const enemy = game.spawner.spawnEnemyAt(strength, game.player.x + 200, game.player.y);
+      game.weapons = []; // ať bosse nezasáhne i útok hrdiny
+      [boss, enemy].forEach(target => game.dealDamage(target, 1, { noCrit: true }));
+      game.updateBossFlash(); // rozsvítí hned; o snímek později by už mohl zhasínat
+      return { bossTurnsWhite: boss.tintFill, bossIsLit: game.bossFlash.visible, enemyTurnsWhite: enemy.tintFill };
+    }, LEVEL_1_STRENGTH);
+    assert.deepEqual(hit, { bossTurnsWhite: false, bossIsLit: true, enemyTurnsWhite: true });
+
+    await page.waitForFunction(() => {
+      const game = window.__psGame.scene.getScene('Game');
+      return game.gameTime > game.bossFlashUntil;
+    });
+    await waitTwoFrames(page);
+    const afterFlash = await page.evaluate(() => {
+      const { bossFight, bossFlash } = window.__psGame.scene.getScene('Game');
+      return { isBossAlive: bossFight.boss.active, isLit: bossFlash.visible }; // s koncem souboje by zhaslo tak jako tak
+    });
+    assert.deepEqual(afterFlash, { isBossAlive: true, isLit: false });
   });
 
   browserTest('nepřítel v ringu při drobném postrčení nepřešlapuje, daleko od místa zase kráčí', ON_PC, async page => {

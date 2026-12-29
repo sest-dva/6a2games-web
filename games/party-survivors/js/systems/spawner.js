@@ -7,7 +7,7 @@
 // Boss: podle časového plánu (bossFirst, pak à bossInterval), v cyklu PS.BOSSES.
 // Pohyb, poškození a ring kolem bosse řeší GameScene; spawner jen vytváří.
 // Během souboje s bossem GameScene spawner neaktualizuje.
-// Navíc pomocné funkce k úrovním nepřátel (tierInfo, enemyStrength, restoreTint).
+// Navíc pomocné funkce k úrovním nepřátel (tierInfo, enemyStrength, bossSize, restoreTint).
 // ============================================================
 window.PS = window.PS || {};
 
@@ -21,6 +21,9 @@ PS.tierInfo = (strength) => {
 
 // síla nepřítele daného typu a úrovně (opak PS.tierInfo)
 PS.enemyStrength = (type, level) => PS.ENEMIES.indexOf(type) + 1 + PS.ENEMIES.length * (level - 1);
+
+// kolikrát je boss dané úrovně větší než první (platí pro obrázek i tělo)
+PS.bossSize = (level) => 1 + (level - 1) * PS.LEVEL_LOOK.bossScalePerLevel;
 
 // Barva úrovně nepřítele (enemy.baseTint, null = bez zabarvení). Volá ji spawn i konec záblesku
 // po zásahu, jinak by zasažený silnější nepřítel zbělal a vypadal jako první úroveň.
@@ -149,6 +152,7 @@ PS.Spawner = class Spawner {
     // krok začíná u každého dalšího nepřítele o snímek dál, ať dav nekráčí jako jeden
     enemy.stepOffset = this.spawnedEnemies % PS.Figures.WALK.length;
     this.spawnedEnemies++;
+    enemy.hasLettering = PS.Figures.hasLettering(info.type.id);
     scene.revive(enemy, x, y);
     enemy.setDepth(5);
 
@@ -222,10 +226,14 @@ PS.Spawner = class Spawner {
     boss.setTexture(texture);
     scene.revive(boss, bx, by);
     boss.setDepth(6);
-    boss.setScale(look.bossScale + (level - 1) * look.bossScalePerLevel);
-    boss.baseTint = level > 1 ? look.bossTint : null; // po záblesku zásahu se vrací
+    boss.stepOffset = 0;
+    boss.hasLettering = PS.Figures.hasLettering(def.id);
+    const density = PS.Figures.BOSS_DENSITY;
+    boss.setScale(PS.bossSize(level) / density);
+    boss.baseTint = level > 1 ? look.bossTint : null; // vrací ho i dobíhající záblesk nepřítele, po kterém boss sprite převzal
     PS.restoreTint(boss);
-    boss.body.setSize(balance.bodies.boss.w, balance.bodies.boss.h, true);
+    // tělo se zadává v bodech obrázku, kterých je víc než na obrazovce
+    boss.body.setSize(balance.bodies.boss.w * density, balance.bodies.boss.h * density, true);
 
     boss.isBoss = true;
     boss.level = level;

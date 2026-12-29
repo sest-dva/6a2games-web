@@ -286,11 +286,11 @@ PS.POWERUPS = [
 // Strop: base max ~80 px/s × 1.25 ≈ 101 px/s « hrdina 126 px/s (a na hrdinu ve hře
 // žádné zpomalení neexistuje) => hrdina je VŽDY nejrychlejší — neměnit bez rozmyslu!
 PS.ENEMIES = [
-  { id: 'gufrau',    name: 'gufrau',    vis: 'vtipně vypadající hipsteři, vypadají jako ta kapela Gufrau', color: 0x4ecdc4, speedMult: 1.0 },
-  { id: 'kravataci', name: 'kravaťáci', vis: 'postavy v obleku s kravatou',                   color: 0x3b5bdb, speedMult: 0.9 },
-  { id: 'pikari',    name: 'pikaři',    vis: 'ohnuté postavy ošklivě vypadající',             color: 0x7a9e2e, speedMult: 1.25 },
-  { id: 'rodice',    name: 'rodiče',    vis: 'mužská a ženská postava v páru středního věku', color: 0xc98a5a, speedMult: 0.85 },
-  { id: 'policiste', name: 'policisté', vis: 'postavy s policejní čepicí',                    color: 0x2255cc, speedMult: 1.1 },
+  { id: 'gufrau',    name: 'gufrau',    vis: 'vtipně vypadající hipsteři, vypadají jako ta kapela Gufrau', speedMult: 1.0 },
+  { id: 'kravataci', name: 'kravaťáci', vis: 'postavy v obleku s kravatou', speedMult: 0.9 },
+  { id: 'pikari',    name: 'pikaři',    vis: 'ohnuté postavy ošklivě vypadající', speedMult: 1.25 },
+  { id: 'rodice',    name: 'rodiče',    vis: 'mužská a ženská postava v páru středního věku', speedMult: 0.85 },
+  { id: 'policiste', name: 'policisté', vis: 'postavy s policejní čepicí', speedMult: 1.1 },
 ];
 
 // Vzhled úrovní: vyšší úroveň nepřítele (i bosse) je větší a jinak tónovaná,
@@ -298,14 +298,13 @@ PS.ENEMIES = [
 PS.LEVEL_LOOK = {
   enemyScalePerLevel: 0.13,                                         // zvětšení za každou úroveň nad první
   enemyTints: [null, 0xffc9c9, 0xff9e9e, 0xd49eff, 0x9effd2, 0xffe09e], // tón podle úrovně; poslední platí i výš
-  bossScale: 2.1,
-  bossScalePerLevel: 0.25,
+  bossScalePerLevel: 0.119,                                         // totéž u bosse (obrázek i tělo)
   bossTint: 0xff9e9e,                                               // boss od 2. úrovně
 };
 
-// Animace hrdinů a nepřátel ve snímcích za sekundu; samotné snímky jsou v PS.Figures
-// (WALK = krok, STAND = pohupování ve stoje).
-PS.FIGURE_FPS = { walk: 8, stand: 1.8 };
+// Animace postav ve snímcích za sekundu; samotné snímky jsou v PS.Figures (WALK = krok,
+// STAND = pohupování ve stoje). Bossové kráčejí pomaleji, ať působí těžce.
+PS.FIGURE_FPS = { walk: 8, bossWalk: 6, stand: 1.8 };
 
 // ---------- Bossové (list „Bossové") ----------
 // Bossové chodí v tomhle pořadí podle časového plánu (bossFirst, bossInterval);
@@ -314,24 +313,24 @@ PS.FIGURE_FPS = { walk: 8, stand: 1.8 };
 // attack = útok bosse: každých `every` s, když je hrdina blíž než `range`
 // (dmgMult násobí DMG bosse). Ostatní pole jsou specifická pro mechaniku.
 PS.BOSSES = [
-  { id: 'kato',   name: 'Kato',           vis: 'postava co vypadá jak bezdomovec',        color: 0x8a6d3b,
+  { id: 'kato',   name: 'Kato',           vis: 'postava co vypadá jak bezdomovec',
     attackName: 'plive zuby',                 mechanic: 'projectiles', mech: 'vějíř vyplivnutých zubů, damage jen při přímém zásahu',
     // vějíř zubů: teeth + teethPerLevel za každou úroveň bosse nad první; spread = rad mezi zuby
     attack: { every: 1.9, range: 420, dmgMult: 0.7, teeth: 3, teethPerLevel: 1, spread: 0.25, speed: 195, life: 3 } },
-  { id: 'rohony', name: 'Rohony',         vis: 'divná postava s tetováním na obličeji',   color: 0xb44cff,
+  { id: 'rohony', name: 'Rohony',         vis: 'divná postava s tetováním na obličeji',
     attackName: 'vysílá negativní zvukové vlny', mechanic: 'pushwave',  mech: 'trychtýř odhazuje hrdinu, nedává damage',
     // vlna dosáhne na `range`; hrdinu odhodí rychlostí pushSpeed na pushMs
     attack: { every: 2.4, range: 240, pushSpeed: 450, pushMs: 280 } },
-  { id: 'churaq', name: 'Churaq Sputnik', vis: 'inspirováno rapperem Churaq Sputnik',     color: 0xff9100,
+  { id: 'churaq', name: 'Churaq Sputnik', vis: 'inspirováno rapperem Churaq Sputnik',
     attackName: 'útok baseballovou holí',     mechanic: 'meleeswing',  mech: 'velký telegrafovaný švih pálkou do oblouku — odhodí hrdinu a dá střední damage',
     // po náběhu windupMs švihne do výseče swingRange × swingAngle (celý úhel, °)
     attack: { every: 3.2, range: 224, dmgMult: 0.7, swingRange: 210, swingAngle: 120, windupMs: 750 } },
-  { id: 'haades', name: 'Haades',         vis: 'inspirováno rapperem Haades',             color: 0x666688,
+  { id: 'haades', name: 'Haades',         vis: 'inspirováno rapperem Haades',
     attackName: 'vyvolává Pikaře lvl 2 a 3',  mechanic: 'summoner',    mech: 'sám neútočí, vyvolává další nepřátele',
     // vyvolá nepřátele typu summonEnemy v úrovních summonLevels (u vyšší úrovně
     // bosse o tolik úrovní výš) do vzdálenosti summonR; na vzdálenost nehledí
     attack: { every: 3.2, range: Infinity, summonEnemy: 'pikari', summonLevels: [2, 2, 3], summonR: 50 } },
-  { id: 'schyza', name: 'Schýza',         vis: 'černá hmota, která není postava',         color: 0x1a1a2e,
+  { id: 'schyza', name: 'Schýza',         vis: 'černá hmota, která není postava',
     attackName: 'hypnotizace',                mechanic: 'hypnosis',    mech: 'zmrazí hrdinu na 0,5 s a dá mu menší damage',
     attack: { every: 4.2, range: 330, dmgMult: 0.55, stunMs: 600 } },
 ];
@@ -345,7 +344,7 @@ PS.BALANCE = {
   player: { hp: 100, speed: 126, magnet: 35, baseRegen: 0.5, hitInvulnMs: 400, critMult: 2 }, // rychlosti+vzdálenosti globálně ×0,7
 
   // Hitboxy těl (px) — hrdina, běžný nepřítel, boss
-  bodies: { player: { w: 30, h: 40 }, enemy: { w: 28, h: 38 }, boss: { w: 40, h: 50 } },
+  bodies: { player: { w: 30, h: 40 }, enemy: { w: 28, h: 38 }, boss: { w: 84, h: 105 } },
 
   // Sbírání: gem se sebere blíž než gemR; v dosahu magnetu letí k hrdinovi
   // rychlostí pullSpeed, po klíči-magnetu rychlostí magnetKeyPullSpeed (gemy
