@@ -30,14 +30,18 @@ kolech; zadání, rozhodnutí a náhledy jsou mimo git v `_interni/vzhled/` (eta
   na hru), klip `.clip[data-for]` na obrazovce a popis `.details > [data-for]` (název, věta,
   štítky). **První položka je hlavní hra** — je vybraná po načtení. Při vydání Bedny se stane
   hlavní ona (položka nahoru); o nevydané hře na webu ani zmínka.
-- Klip = krátké video ze skutečné hry v `media/` (do 2 MB — rozhodnutí uživatele kvůli ostrosti;
-  vyzkouší načítání na mobilních datech, kdyby bylo pomalé, zmenšit obrazovku) s úvodním snímkem
+- Klip = krátké video ze skutečné hry v `media/` (do 3,5 MB — rozhodnutí uživatele kvůli ostrosti,
+  „klidně větší soubor"; vyzkouší načítání na mobilních datech, kdyby bylo pomalé, zmenšit
+  obrazovku) s úvodním snímkem
   (`poster`) = první obrázek klipu, ať na něj klip plynule navazuje. Stahuje se až po načtení
   stránky a jen u vybrané hry; při nastavení „omezit pohyb" se nestahuje vůbec a zůstane snímek.
 - Klipy nahrává `_interni/vzhled/nastroje/zaznam-ukazek.js` (mimo git): Party Survivors přiblížený
   výřez kolem hrdiny bez herní lišty, Pong hra ve dvou, kde obě pálky řídí automat (výměna bez
-  ztraceného bodu). Kontrola klipu očima: `nastroje/snimky-klipu.js`. Pong se na obrazovce ukazuje
-  celý (`object-fit: contain`), ostatní klipy ji vyplní.
+  ztraceného bodu). Party Survivors se krokuje snímek po snímku a ukládá bez ztráty — nahrávání
+  prohlížečem (MediaRecorder) dává rozmazaný obraz, ať se zadá jakákoli kvalita. Klip pak kóduje
+  ffmpeg zvětšený na dvojnásobek (prohlížeč by ho roztahoval rozmazaně). Kontrola klipu očima:
+  `nastroje/snimky-klipu.js`. Pong se na obrazovce ukazuje celý (`object-fit: contain`), ostatní
+  klipy ji vyplní.
 
 ## Ovládání
 
